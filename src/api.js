@@ -1,3 +1,9 @@
+export async function analyzePersonProfile(personId) {
+    return apiFetch(`/ai/analyze/person/${personId}`, {
+        method: "POST",
+    });
+}
+
 const API_BASE = "http://localhost:8080/api";
 
 export function getToken() {
@@ -77,4 +83,21 @@ export async function getAuditLogs(params = {}) {
 
 export async function verifyPersonBlockchain(personId) {
     return apiFetch(`/person-records/${personId}/blockchain/verify`);
+}
+
+export async function searchSavedPersons(name) {
+    return apiFetch(`/person-records/search?name=${encodeURIComponent(name)}`);
+}
+
+export async function searchLinkedInOsint(name) {
+    const res = await fetch(
+        `${API_BASE}/osint/linkedin?name=${encodeURIComponent(name)}`
+    );
+
+    if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || "LinkedIn OSINT request failed");
+    }
+
+    return res.json();
 }
