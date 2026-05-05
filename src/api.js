@@ -74,3 +74,7 @@ export async function getAuditLogs(params = {}) {
 
     return apiFetch(`/audit-logs?${query.toString()}`);
 }
+
+export async function verifyPersonBlockchain(personId) {
+    return apiFetch(`/person-records/${personId}/blockchain/verify`);
+}

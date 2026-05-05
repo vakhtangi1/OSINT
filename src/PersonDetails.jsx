@@ -1,114 +1,173 @@
-import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import "./App.css";
-
 function PersonDetails() {
     const { id } = useParams();
+    const navigate = useNavigate();
+
     const [person, setPerson] = useState(null);
+    const [verifyResult, setVerifyResult] = useState(null);
+    const [verifying, setVerifying] = useState(false);
 
     useEffect(() => {
-        fetch(`http://localhost:8080/api/person-records/${id}`)
-            .then((res) => res.json())
-            .then((data) => setPerson(data))
-            .catch((err) => console.error("Error loading person:", err));
+        loadPerson();
     }, [id]);
+
+    async function loadPerson() {
+        try {
+            const data = await apiFetch(`/person-records/${id}`);
+            setPerson(data);
+        } catch (err) {
+            console.error(err);
+            alert("Failed to load person record");
+        }
+    }
+
+    async function verifyBlockchain() {
+        try {
+            setVerifying(true);
+
+            const data = await verifyPersonBlockchain(id);
+            setVerifyResult(data);
+
+            await loadPerson();
+        } catch (err) {
+            console.error(err);
+            alert("Blockchain verification failed");
+        } finally {
+            setVerifying(false);
+        }
+    }
+
+    function shortHash(value) {
+        if (!value) return "N/A";
+        if (value.length <= 22) return value;
+        return `${value.substring(0, 14)}...${value.substring(value.length - 10)}`;
+    }
 
     if (!person) {
         return (
-            <div className="container">
-                <h1>Loading person...</h1>
+            <div className="page">
+                <p className="empty-text">Loading person...</p>
             </div>
         );
     }
 
     return (
-        <div className="container">
-            <Link className="back-link" to={`/case/${person.caseId}`}>
-                ← Back to Case
-            </Link>
+        <div className="page">
+            <button className="back-btn" onClick={() => navigate(-1)}>
+                ← Back
+            </button>
 
-            <div className="person-page">
-                {person.profilePhotoUrl ? (
-                    <img
-                        src={person.profilePhotoUrl}
-                        alt={person.fullName}
-                        className="person-big-photo"
-                    />
-                ) : (
-                    <div className="person-big-placeholder">No Photo</div>
-                )}
-
-                <h1>{person.fullName}</h1>
-                <p className="subtitle">{person.jobTitle}</p>
-
-                <div className="details-grid">
+            <section className="case-detail-card">
+                <div className="person-detail-header">
                     <div>
-                        <h3>First Name</h3>
-                        <p>{person.firstName}</p>
+                        <h1>{person.fullName}</h1>
+                        <p className="subtitle-soft">
+                            Secure OSINT person profile with encrypted storage and blockchain integrity validation.
+                        </p>
                     </div>
 
-                    <div>
-                        <h3>Last Name</h3>
-                        <p>{person.lastName}</p>
+                    <div
+                        className={
+                            person.blockchainVerified
+                                ? "blockchain-status verified"
+                                : "blockchain-status pending"
+                        }
+                    >
+                        {person.blockchainVerified ? "Blockchain Verified" : "Not Verified"}
                     </div>
+                </div>
 
-                    <div>
+                <div className="detail-grid">
+                    <div className="detail-box">
                         <h3>Company</h3>
-                        <p>{person.company}</p>
+                        <p>{person.company || "N/A"}</p>
                     </div>
 
-                    <div>
+                    <div className="detail-box">
+                        <h3>Job Title</h3>
+                        <p>{person.jobTitle || "N/A"}</p>
+                    </div>
+
+                    <div className="detail-box">
                         <h3>Location</h3>
-                        <p>{person.location}</p>
-                    </div>
-
-                    <div>
-                        <h3>Email</h3>
-                        <p>{person.email || "Not provided"}</p>
-                    </div>
-
-                    <div>
-                        <h3>Phone</h3>
-                        <p>{person.phoneNumber || "Not provided"}</p>
-                    </div>
-
-                    <div>
-                        <h3>Source Type</h3>
-                        <p>{person.sourceType}</p>
-                    </div>
-
-                    <div>
-                        <h3>Confidence</h3>
-                        <p>{person.confidenceScore}</p>
-                    </div>
-
-                    <div>
-                        <h3>Created At</h3>
-                        <p>{person.createdAt}</p>
+                        <p>{person.location || "N/A"}</p>
                     </div>
                 </div>
 
-                {person.sourceUrl && (
-                    <div className="description-box">
-                        <h2>Source URL</h2>
-                        <a href={person.sourceUrl} target="_blank" rel="noreferrer">
-                            {person.sourceUrl}
-                        </a>
+                <div className="detail-description">
+                    <h3>Contact</h3>
+                    <p>Email: {person.email || "N/A"}</p>
+                    <p>Phone: {person.phoneNumber || "N/A"}</p>
+                    <p>Source: {person.sourceUrl || "N/A"}</p>
+                </div>
+
+                <div className="detail-description">
+                    <h3>Collected Text</h3>
+                    <p>{person.collectedText || "N/A"}</p>
+                </div>
+
+                <div className="detail-description">
+                    <h3>Analyst Notes</h3>
+                    <p>{person.notes || "N/A"}</p>
+                </div>
+
+                <div className="blockchain-card">
+                    <div className="blockchain-title-row">
+                        <div>
+                            <h2>Blockchain Integrity</h2>
+                            <p>
+                                This section validates that the saved person record still matches
+                                the stored blockchain integrity hash.
+                            </p>
+                        </div>
+
+                        <button
+                            className="verify-btn"
+                            onClick={verifyBlockchain}
+                            disabled={verifying}
+                        >
+                            {verifying ? "Verifying..." : "Verify Blockchain"}
+                        </button>
                     </div>
-                )}
 
-                <div className="description-box">
-                    <h2>Collected Public Text / Summary</h2>
-                    <p>{person.collectedText || "No collected text saved."}</p>
-                </div>
+                    <div className="blockchain-grid">
+                        <div className="blockchain-box">
+                            <h3>Status</h3>
+                            <p className={person.blockchainVerified ? "good-text" : "warn-text"}>
+                                {person.blockchainVerified ? "Integrity Verified" : "Pending Verification"}
+                            </p>
+                        </div>
 
-                <div className="description-box">
-                    <h2>Analyst Notes</h2>
-                    <p>{person.notes || "No notes saved."}</p>
+                        <div className="blockchain-box">
+                            <h3>Record Hash</h3>
+                            <p title={person.blockchainHash || ""}>
+                                {shortHash(person.blockchainHash)}
+                            </p>
+                        </div>
+
+                        <div className="blockchain-box">
+                            <h3>Transaction Hash</h3>
+                            <p title={person.blockchainTxHash || ""}>
+                                {shortHash(person.blockchainTxHash)}
+                            </p>
+                        </div>
+                    </div>
+
+                    {verifyResult && (
+                        <div
+                            className={
+                                verifyResult.verified
+                                    ? "verify-result success"
+                                    : "verify-result failed"
+                            }
+                        >
+                            <strong>
+                                {verifyResult.verified ? "Verification Successful" : "Verification Failed"}
+                            </strong>
+                            <p>{verifyResult.message}</p>
+                        </div>
+                    )}
                 </div>
-            </div>
+            </section>
         </div>
     );
 }
-
-export default PersonDetails;

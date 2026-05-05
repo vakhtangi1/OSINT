@@ -554,3 +554,160 @@ td {
   background: rgba(20, 184, 166, 0.2);
   color: #2dd4bf;
 }
+.person-detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+  margin-bottom: 30px;
+}
+
+.subtitle-soft {
+  color: #93c5fd;
+  font-size: 18px;
+  margin-top: -14px;
+  line-height: 1.5;
+}
+
+.blockchain-status {
+  padding: 12px 18px;
+  border-radius: 999px;
+  font-weight: 900;
+  font-size: 14px;
+  white-space: nowrap;
+  border: 1px solid #334155;
+}
+
+.blockchain-status.verified {
+  background: rgba(34, 197, 94, 0.18);
+  color: #22c55e;
+  border-color: rgba(34, 197, 94, 0.45);
+}
+
+.blockchain-status.pending {
+  background: rgba(250, 204, 21, 0.18);
+  color: #facc15;
+  border-color: rgba(250, 204, 21, 0.45);
+}
+
+.blockchain-card {
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 16px;
+  padding: 28px;
+  margin-top: 28px;
+}
+
+.blockchain-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 22px;
+  margin-bottom: 26px;
+}
+
+.blockchain-title-row h2 {
+  color: #f8fafc;
+  margin: 0 0 10px;
+  font-size: 28px;
+}
+
+.blockchain-title-row p {
+  color: #cbd5e1;
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.verify-btn {
+  min-width: 220px;
+  background: #38bdf8;
+  color: #020617;
+}
+
+.verify-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.blockchain-grid {
+  display: grid;
+  grid-template-columns: 0.8fr 1.1fr 1.1fr;
+  gap: 18px;
+}
+
+.blockchain-box {
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 22px;
+}
+
+.blockchain-box h3 {
+  color: #38bdf8;
+  font-size: 19px;
+  margin: 0 0 14px;
+}
+
+.blockchain-box p {
+  color: #f8fafc;
+  font-size: 17px;
+  margin: 0;
+  word-break: break-all;
+}
+
+.good-text {
+  color: #22c55e !important;
+  font-weight: 900;
+}
+
+.warn-text {
+  color: #facc15 !important;
+  font-weight: 900;
+}
+
+.verify-result {
+  margin-top: 22px;
+  border-radius: 12px;
+  padding: 18px;
+  border: 1px solid #334155;
+}
+
+.verify-result strong {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 18px;
+}
+
+.verify-result p {
+  margin: 0;
+  color: #e5e7eb;
+}
+
+.verify-result.success {
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #22c55e;
+}
+
+.verify-result.failed {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #ef4444;
+}
+
+@media (max-width: 1000px) {
+  .person-detail-header,
+  .blockchain-title-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .blockchain-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .verify-btn {
+    width: 100%;
+  }
+}

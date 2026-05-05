@@ -5,6 +5,7 @@ export default function AuthPage({ onAuth }) {
     const [mode, setMode] = useState("login");
     const [mfaStep, setMfaStep] = useState(false);
     const [devCode, setDevCode] = useState("");
+    const [error, setError] = useState("");
 
     const [form, setForm] = useState({
         username: "",
@@ -13,13 +14,11 @@ export default function AuthPage({ onAuth }) {
         code: "",
     });
 
-    const [error, setError] = useState("");
-
-    const update = (e) => {
+    function update(e) {
         setForm({ ...form, [e.target.name]: e.target.value });
-    };
+    }
 
-    const submit = async (e) => {
+    async function submit(e) {
         e.preventDefault();
         setError("");
 
@@ -43,7 +42,6 @@ export default function AuthPage({ onAuth }) {
                 });
 
                 setMode("login");
-                setError("");
                 alert("Account created. Please login.");
                 return;
             }
@@ -62,9 +60,10 @@ export default function AuthPage({ onAuth }) {
             saveAuth(data);
             onAuth();
         } catch (err) {
+            console.error(err);
             setError("Authentication failed. Check your details.");
         }
-    };
+    }
 
     return (
         <div className="auth-page">
@@ -143,11 +142,7 @@ export default function AuthPage({ onAuth }) {
                     {error && <div className="error-box">{error}</div>}
 
                     <button className="primary-btn" type="submit">
-                        {mfaStep
-                            ? "Verify MFA"
-                            : mode === "login"
-                                ? "Login"
-                                : "Create Account"}
+                        {mfaStep ? "Verify MFA" : mode === "login" ? "Login" : "Create Account"}
                     </button>
 
                     {mfaStep && (

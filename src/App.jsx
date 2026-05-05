@@ -1,6 +1,4 @@
 import { useEffect, useState } from "react";
-import AuthPage from "./AuthPage";
-import { logout, apiFetch } from "./api";
 import {
   BrowserRouter,
   Routes,
@@ -9,6 +7,8 @@ import {
   useNavigate,
   useParams,
 } from "react-router-dom";
+import AuthPage from "./AuthPage";
+import { apiFetch, logout, verifyPersonBlockchain } from "./api";
 import "./App.css";
 
 const API = "http://localhost:8080/api";
@@ -44,16 +44,16 @@ function TopUserBar({ onLogout }) {
 
 function Dashboard() {
   const [cases, setCases] = useState([]);
+  const [editingId, setEditingId] = useState(null);
+  const [query, setQuery] = useState("");
+  const [queryType, setQueryType] = useState("General");
+  const [queries, setQueries] = useState([]);
+
   const [form, setForm] = useState({
     title: "",
     description: "",
     status: "OPEN",
   });
-
-  const [editingId, setEditingId] = useState(null);
-  const [query, setQuery] = useState("");
-  const [queryType, setQueryType] = useState("General");
-  const [queries, setQueries] = useState([]);
 
   useEffect(() => {
     loadCases();
@@ -75,7 +75,7 @@ function Dashboard() {
       return;
     }
 
-    const path = editingId ? `/cases/${editingId}` : `/cases`;
+    const path = editingId ? `/cases/${editingId}` : "/cases";
     const method = editingId ? "PUT" : "POST";
 
     await apiFetch(path, {
@@ -95,6 +95,7 @@ function Dashboard() {
       description: c.description || "",
       status: c.status || "OPEN",
     });
+
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -199,9 +200,7 @@ function Dashboard() {
             <input
                 placeholder="Case description"
                 value={form.description}
-                onChange={(e) =>
-                    setForm({ ...form, description: e.target.value })
-                }
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
             />
 
             <select
@@ -229,10 +228,7 @@ function Dashboard() {
                 onChange={(e) => setQuery(e.target.value)}
             />
 
-            <select
-                value={queryType}
-                onChange={(e) => setQueryType(e.target.value)}
-            >
+            <select value={queryType} onChange={(e) => setQueryType(e.target.value)}>
               <option>General</option>
               <option>Email</option>
               <option>Phone</option>
@@ -300,10 +296,7 @@ function Dashboard() {
                         <td>{formatDate(c.createdAt)}</td>
                         <td>
                           <div className="action-row">
-                            <button
-                                className="edit-btn"
-                                onClick={() => editCase(c)}
-                            >
+                            <button className="edit-btn" onClick={() => editCase(c)}>
                               Edit
                             </button>
                             <button
@@ -332,7 +325,7 @@ function CaseDetails() {
   const [caseData, setCaseData] = useState(null);
   const [people, setPeople] = useState([]);
 
-  const [personForm, setPersonForm] = useState({
+  const emptyForm = {
     firstName: "",
     lastName: "",
     fullName: "",
@@ -347,7 +340,9 @@ function CaseDetails() {
     collectedText: "",
     notes: "",
     confidenceScore: 1,
-  });
+  };
+
+  const [personForm, setPersonForm] = useState(emptyForm);
 
   useEffect(() => {
     loadCase();
@@ -383,23 +378,7 @@ function CaseDetails() {
       }),
     });
 
-    setPersonForm({
-      firstName: "",
-      lastName: "",
-      fullName: "",
-      company: "",
-      jobTitle: "",
-      location: "",
-      email: "",
-      phoneNumber: "",
-      profilePhotoUrl: "",
-      sourceUrl: "",
-      sourceType: "LINKEDIN",
-      collectedText: "",
-      notes: "",
-      confidenceScore: 1,
-    });
-
+    setPersonForm(emptyForm);
     loadPeople();
   }
 
@@ -465,18 +444,34 @@ function CaseDetails() {
           <h2>Add Person Profile</h2>
 
           <div className="person-form">
-            <input placeholder="First name" value={personForm.firstName} onChange={(e) => setPersonForm({ ...personForm, firstName: e.target.value })} />
-            <input placeholder="Last name" value={personForm.lastName} onChange={(e) => setPersonForm({ ...personForm, lastName: e.target.value })} />
-            <input placeholder="Full name" value={personForm.fullName} onChange={(e) => setPersonForm({ ...personForm, fullName: e.target.value })} />
-            <input placeholder="Company" value={personForm.company} onChange={(e) => setPersonForm({ ...personForm, company: e.target.value })} />
-            <input placeholder="Job title" value={personForm.jobTitle} onChange={(e) => setPersonForm({ ...personForm, jobTitle: e.target.value })} />
-            <input placeholder="Location" value={personForm.location} onChange={(e) => setPersonForm({ ...personForm, location: e.target.value })} />
-            <input placeholder="Email" value={personForm.email} onChange={(e) => setPersonForm({ ...personForm, email: e.target.value })} />
-            <input placeholder="Phone number" value={personForm.phoneNumber} onChange={(e) => setPersonForm({ ...personForm, phoneNumber: e.target.value })} />
-            <input placeholder="Profile photo URL" value={personForm.profilePhotoUrl} onChange={(e) => setPersonForm({ ...personForm, profilePhotoUrl: e.target.value })} />
-            <input placeholder="Source URL" value={personForm.sourceUrl} onChange={(e) => setPersonForm({ ...personForm, sourceUrl: e.target.value })} />
+            {[
+              ["firstName", "First name"],
+              ["lastName", "Last name"],
+              ["fullName", "Full name"],
+              ["company", "Company"],
+              ["jobTitle", "Job title"],
+              ["location", "Location"],
+              ["email", "Email"],
+              ["phoneNumber", "Phone number"],
+              ["profilePhotoUrl", "Profile photo URL"],
+              ["sourceUrl", "Source URL"],
+            ].map(([name, placeholder]) => (
+                <input
+                    key={name}
+                    placeholder={placeholder}
+                    value={personForm[name]}
+                    onChange={(e) =>
+                        setPersonForm({ ...personForm, [name]: e.target.value })
+                    }
+                />
+            ))}
 
-            <select value={personForm.sourceType} onChange={(e) => setPersonForm({ ...personForm, sourceType: e.target.value })}>
+            <select
+                value={personForm.sourceType}
+                onChange={(e) =>
+                    setPersonForm({ ...personForm, sourceType: e.target.value })
+                }
+            >
               <option>LINKEDIN</option>
               <option>GITHUB</option>
               <option>GOOGLE</option>
@@ -484,11 +479,35 @@ function CaseDetails() {
               <option>OTHER</option>
             </select>
 
-            <input type="number" min="0" max="1" step="0.1" value={personForm.confidenceScore} onChange={(e) => setPersonForm({ ...personForm, confidenceScore: Number(e.target.value) })} />
+            <input
+                type="number"
+                min="0"
+                max="1"
+                step="0.1"
+                value={personForm.confidenceScore}
+                onChange={(e) =>
+                    setPersonForm({
+                      ...personForm,
+                      confidenceScore: Number(e.target.value),
+                    })
+                }
+            />
 
-            <textarea placeholder="Collected public text / summary" value={personForm.collectedText} onChange={(e) => setPersonForm({ ...personForm, collectedText: e.target.value })} />
+            <textarea
+                placeholder="Collected public text / summary"
+                value={personForm.collectedText}
+                onChange={(e) =>
+                    setPersonForm({ ...personForm, collectedText: e.target.value })
+                }
+            />
 
-            <textarea placeholder="Analyst notes" value={personForm.notes} onChange={(e) => setPersonForm({ ...personForm, notes: e.target.value })} />
+            <textarea
+                placeholder="Analyst notes"
+                value={personForm.notes}
+                onChange={(e) =>
+                    setPersonForm({ ...personForm, notes: e.target.value })
+                }
+            />
 
             <button onClick={savePerson}>Save Person to Database</button>
           </div>
@@ -532,16 +551,44 @@ function CaseDetails() {
 function PersonDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
+
   const [person, setPerson] = useState(null);
+  const [verifyResult, setVerifyResult] = useState(null);
+  const [verifying, setVerifying] = useState(false);
 
   useEffect(() => {
-    async function load() {
+    loadPerson();
+  }, [id]);
+
+  async function loadPerson() {
+    try {
       const data = await apiFetch(`/person-records/${id}`);
       setPerson(data);
+    } catch (err) {
+      console.error(err);
+      alert("Failed to load person record");
     }
+  }
 
-    load();
-  }, [id]);
+  async function verifyBlockchain() {
+    try {
+      setVerifying(true);
+      const data = await verifyPersonBlockchain(id);
+      setVerifyResult(data);
+      await loadPerson();
+    } catch (err) {
+      console.error(err);
+      alert("Blockchain verification failed");
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  function shortHash(value) {
+    if (!value) return "N/A";
+    if (value.length <= 22) return value;
+    return `${value.substring(0, 14)}...${value.substring(value.length - 10)}`;
+  }
 
   if (!person) {
     return (
@@ -558,7 +605,25 @@ function PersonDetails() {
         </button>
 
         <section className="case-detail-card">
-          <h1>{person.fullName}</h1>
+          <div className="person-detail-header">
+            <div>
+              <h1>{person.fullName}</h1>
+              <p className="subtitle-soft">
+                Secure OSINT person profile with encrypted storage and blockchain
+                integrity validation.
+              </p>
+            </div>
+
+            <div
+                className={
+                  person.blockchainVerified
+                      ? "blockchain-status verified"
+                      : "blockchain-status pending"
+                }
+            >
+              {person.blockchainVerified ? "Blockchain Verified" : "Not Verified"}
+            </div>
+          </div>
 
           <div className="detail-grid">
             <div className="detail-box">
@@ -593,6 +658,68 @@ function PersonDetails() {
             <h3>Analyst Notes</h3>
             <p>{person.notes || "N/A"}</p>
           </div>
+
+          <div className="blockchain-card">
+            <div className="blockchain-title-row">
+              <div>
+                <h2>Blockchain Integrity</h2>
+                <p>
+                  This section validates that the saved person record still matches
+                  the stored blockchain integrity hash.
+                </p>
+              </div>
+
+              <button
+                  className="verify-btn"
+                  onClick={verifyBlockchain}
+                  disabled={verifying}
+              >
+                {verifying ? "Verifying..." : "Verify Blockchain"}
+              </button>
+            </div>
+
+            <div className="blockchain-grid">
+              <div className="blockchain-box">
+                <h3>Status</h3>
+                <p className={person.blockchainVerified ? "good-text" : "warn-text"}>
+                  {person.blockchainVerified
+                      ? "Integrity Verified"
+                      : "Pending Verification"}
+                </p>
+              </div>
+
+              <div className="blockchain-box">
+                <h3>Record Hash</h3>
+                <p title={person.blockchainHash || ""}>
+                  {shortHash(person.blockchainHash)}
+                </p>
+              </div>
+
+              <div className="blockchain-box">
+                <h3>Transaction Hash</h3>
+                <p title={person.blockchainTxHash || ""}>
+                  {shortHash(person.blockchainTxHash)}
+                </p>
+              </div>
+            </div>
+
+            {verifyResult && (
+                <div
+                    className={
+                      verifyResult.verified
+                          ? "verify-result success"
+                          : "verify-result failed"
+                    }
+                >
+                  <strong>
+                    {verifyResult.verified
+                        ? "Verification Successful"
+                        : "Verification Failed"}
+                  </strong>
+                  <p>{verifyResult.message}</p>
+                </div>
+            )}
+          </div>
         </section>
       </div>
   );
@@ -610,20 +737,15 @@ function AdminAuditLogs() {
 
   async function loadLogs() {
     try {
-      const params = {
-        page,
-        size: 25,
-      };
+      const query = new URLSearchParams();
 
-      if (actor.trim()) params.actor = actor.trim();
-      if (action.trim()) params.action = action.trim();
+      query.set("page", page);
+      query.set("size", 25);
 
-      const data = await apiFetch(
-          `/audit-logs?page=${params.page}&size=${params.size}` +
-          `${params.actor ? `&actor=${encodeURIComponent(params.actor)}` : ""}` +
-          `${params.action ? `&action=${encodeURIComponent(params.action)}` : ""}`
-      );
+      if (actor.trim()) query.set("actor", actor.trim());
+      if (action.trim()) query.set("action", action.trim());
 
+      const data = await apiFetch(`/audit-logs?${query.toString()}`);
       setLogs(data.content || []);
     } catch (err) {
       console.error(err);
