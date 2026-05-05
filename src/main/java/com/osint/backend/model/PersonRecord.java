@@ -99,20 +99,29 @@ public class PersonRecord {
 
     @PostLoad
     private void decryptAfterLoad() {
-        firstName = decrypt(firstName);
-        lastName = decrypt(lastName);
-        fullName = decrypt(fullName);
-        jobTitle = decrypt(jobTitle);
-        company = decrypt(company);
-        location = decrypt(location);
-        email = decrypt(email);
-        phoneNumber = decrypt(phoneNumber);
-        profilePhotoUrl = decrypt(profilePhotoUrl);
-        sourceUrl = decrypt(sourceUrl);
-        sourceType = decrypt(sourceType);
-        collectedText = decrypt(collectedText);
-        notes = decrypt(notes);
-        searchText = decrypt(searchText);
+        firstName      = tryDecrypt(firstName);
+        lastName       = tryDecrypt(lastName);
+        fullName       = tryDecrypt(fullName);
+        jobTitle       = tryDecrypt(jobTitle);
+        company        = tryDecrypt(company);
+        location       = tryDecrypt(location);
+        email          = tryDecrypt(email);
+        phoneNumber    = tryDecrypt(phoneNumber);
+        profilePhotoUrl = tryDecrypt(profilePhotoUrl);
+        sourceUrl      = tryDecrypt(sourceUrl);
+        sourceType     = tryDecrypt(sourceType);
+        collectedText  = tryDecrypt(collectedText);
+        notes          = tryDecrypt(notes);
+        searchText     = tryDecrypt(searchText);
+    }
+
+    private String tryDecrypt(String value) {
+        if (value == null || value.isBlank()) return value;
+        try {
+            return CryptoUtil.decrypt(value);
+        } catch (Exception e) {
+            return value; // return as-is if not encrypted (legacy plain-text rows)
+        }
     }
 
     private String encrypt(String value) {

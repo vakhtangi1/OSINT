@@ -81,8 +81,23 @@ public class PersonRecordService {
         return personRecordRepository.findByCaseId(caseId);
     }
 
+    /**
+     * Uses findAll() so @PostLoad decryption fires on every record first,
+     * then filters in memory against the decrypted fullName.
+     * Direct DB LIKE queries won't work because fullName is stored encrypted.
+     */
     public List<PersonRecord> searchByFullName(String name) {
-        return personRecordRepository.findByFullNameContainingIgnoreCase(name);
+        if (name == null || name.isBlank()) {
+            return personRecordRepository.findAll();
+        }
+
+        String search = name.trim().toLowerCase();
+
+        return personRecordRepository.findAll()
+                .stream()
+                .filter(p -> p.getFullName() != null &&
+                        p.getFullName().toLowerCase().contains(search))
+                .toList();
     }
 
     public List<PersonRecord> searchByFullName(String name, String actor) {
@@ -91,7 +106,7 @@ public class PersonRecordService {
                 AuditLog.Action.SEARCH,
                 "PERSON_RECORD",
                 null,
-                "Searched person by name"
+                "Searched person by name: " + name
         );
 
         return searchByFullName(name);

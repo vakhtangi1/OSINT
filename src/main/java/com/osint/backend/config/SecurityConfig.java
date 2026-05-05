@@ -37,6 +37,8 @@ public class SecurityConfig {
                                 "/api/reports/**",
                                 "/api/search/**",
                                 "/api/dorking/**",
+                                "/api/osint/**",
+                                "/api/ai/**",
                                 "/api/pdf/**",
                                 "/api/health/**"
                         ).permitAll()

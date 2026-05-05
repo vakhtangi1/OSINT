@@ -1,12 +1,15 @@
 package com.osint.backend.controller;
 
+import com.osint.backend.ai.AiProfileAnalyzer;
 import com.osint.backend.dto.BlockchainVerifyResponse;
 import com.osint.backend.model.PersonRecord;
+import com.osint.backend.repository.PersonRecordRepository;
 import com.osint.backend.service.PersonRecordService;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/person-records")
@@ -14,9 +17,15 @@ import java.util.List;
 public class PersonRecordController {
 
     private final PersonRecordService personRecordService;
+    private final PersonRecordRepository personRecordRepository;
+    private final AiProfileAnalyzer aiProfileAnalyzer;
 
-    public PersonRecordController(PersonRecordService personRecordService) {
+    public PersonRecordController(PersonRecordService personRecordService,
+                                  PersonRecordRepository personRecordRepository,
+                                  AiProfileAnalyzer aiProfileAnalyzer) {
         this.personRecordService = personRecordService;
+        this.personRecordRepository = personRecordRepository;
+        this.aiProfileAnalyzer = aiProfileAnalyzer;
     }
 
     @PostMapping
@@ -33,6 +42,22 @@ public class PersonRecordController {
     @GetMapping("/{id}")
     public PersonRecord getRecordById(@PathVariable Long id) {
         return personRecordService.getRecordById(id);
+    }
+
+    @GetMapping("/{id}/analyze")
+    public Map<String, Object> analyzePerson(@PathVariable Long id,
+                                             Authentication auth) {
+        PersonRecord person = personRecordService.getRecordById(id);
+        String analysis = aiProfileAnalyzer.analyze(person);
+
+        return Map.of(
+                "summary", analysis,
+                "keyTraits", List.of(),
+                "riskFactors", List.of(),
+                "recommendations", "Review the saved source data and verify important claims manually.",
+                "confidenceAssessment", "Analysis is based only on saved public OSINT fields.",
+                "dataCompleteness", estimateCompleteness(person)
+        );
     }
 
     @GetMapping("/case/{caseId}")
@@ -82,5 +107,25 @@ public class PersonRecordController {
 
     private String actor(Authentication auth) {
         return auth != null ? auth.getName() : "unknown";
+    }
+
+    private int estimateCompleteness(PersonRecord person) {
+        int total = 8;
+        int filled = 0;
+
+        if (hasText(person.getFullName())) filled++;
+        if (hasText(person.getCompany())) filled++;
+        if (hasText(person.getJobTitle())) filled++;
+        if (hasText(person.getLocation())) filled++;
+        if (hasText(person.getEmail())) filled++;
+        if (hasText(person.getPhoneNumber())) filled++;
+        if (hasText(person.getSourceUrl())) filled++;
+        if (hasText(person.getCollectedText()) || hasText(person.getNotes())) filled++;
+
+        return (int) Math.round((filled * 100.0) / total);
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.isBlank() && !value.startsWith("v1:");
     }
 }
