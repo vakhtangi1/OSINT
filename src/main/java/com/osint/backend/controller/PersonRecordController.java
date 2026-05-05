@@ -1,5 +1,6 @@
 package com.osint.backend.controller;
 
+import com.osint.backend.dto.BlockchainVerifyResponse;
 import com.osint.backend.model.PersonRecord;
 import com.osint.backend.service.PersonRecordService;
 import org.springframework.security.core.Authentication;
@@ -47,7 +48,10 @@ public class PersonRecordController {
             return personRecordService.globalSearch(query, actor(auth));
         }
 
-        return personRecordService.searchByFullName(name == null ? "" : name, actor(auth));
+        return personRecordService.searchByFullName(
+                name == null ? "" : name,
+                actor(auth)
+        );
     }
 
     @GetMapping("/global-search")
@@ -68,6 +72,12 @@ public class PersonRecordController {
                                Authentication auth) {
         personRecordService.deleteRecord(id, actor(auth));
         return "Person record deleted successfully";
+    }
+
+    @GetMapping("/{id}/blockchain/verify")
+    public BlockchainVerifyResponse verifyBlockchain(@PathVariable Long id,
+                                                     Authentication auth) {
+        return personRecordService.verifyBlockchain(id, actor(auth));
     }
 
     private String actor(Authentication auth) {

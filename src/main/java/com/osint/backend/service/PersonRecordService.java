@@ -1,5 +1,6 @@
 package com.osint.backend.service;
 
+import com.osint.backend.dto.BlockchainVerifyResponse;
 import com.osint.backend.model.AuditLog;
 import com.osint.backend.model.PersonRecord;
 import com.osint.backend.repository.PersonRecordRepository;
@@ -14,11 +15,14 @@ public class PersonRecordService {
 
     private final PersonRecordRepository personRecordRepository;
     private final AuditLogService auditLogService;
+    private final BlockchainIntegrityService blockchainIntegrityService;
 
     public PersonRecordService(PersonRecordRepository personRecordRepository,
-                               AuditLogService auditLogService) {
+                               AuditLogService auditLogService,
+                               BlockchainIntegrityService blockchainIntegrityService) {
         this.personRecordRepository = personRecordRepository;
         this.auditLogService = auditLogService;
+        this.blockchainIntegrityService = blockchainIntegrityService;
     }
 
     public PersonRecord createRecord(PersonRecord record, String actor) {
@@ -32,15 +36,36 @@ public class PersonRecordService {
 
         PersonRecord saved = personRecordRepository.save(record);
 
+        String recordHash = blockchainIntegrityService.generatePersonRecordHash(saved);
+        String txHash = blockchainIntegrityService.submitHashToBlockchain(
+                recordHash,
+                "PERSON_RECORD",
+                saved.getId()
+        );
+
+        saved.setBlockchainHash(recordHash);
+        saved.setBlockchainTxHash(txHash);
+        saved.setBlockchainVerified(true);
+
+        PersonRecord blockchainSaved = personRecordRepository.save(saved);
+
         auditLogService.log(
                 actor,
                 AuditLog.Action.CREATE,
                 "PERSON_RECORD",
-                saved.getId(),
-                "Created person record: " + safeName(saved)
+                blockchainSaved.getId(),
+                "Created person record and stored blockchain integrity hash: " + safeName(blockchainSaved)
         );
 
-        return saved;
+        auditLogService.log(
+                actor,
+                AuditLog.Action.EXPORT,
+                "BLOCKCHAIN_HASH",
+                blockchainSaved.getId(),
+                "Blockchain hash stored for person record. TX: " + txHash
+        );
+
+        return blockchainSaved;
     }
 
     public List<PersonRecord> getAllRecords() {
@@ -66,7 +91,7 @@ public class PersonRecordService {
                 AuditLog.Action.SEARCH,
                 "PERSON_RECORD",
                 null,
-                "Searched person by name: " + safe(name)
+                "Searched person by name"
         );
 
         return searchByFullName(name);
@@ -127,15 +152,28 @@ public class PersonRecordService {
 
         PersonRecord saved = personRecordRepository.save(existing);
 
+        String recordHash = blockchainIntegrityService.generatePersonRecordHash(saved);
+        String txHash = blockchainIntegrityService.submitHashToBlockchain(
+                recordHash,
+                "PERSON_RECORD",
+                saved.getId()
+        );
+
+        saved.setBlockchainHash(recordHash);
+        saved.setBlockchainTxHash(txHash);
+        saved.setBlockchainVerified(true);
+
+        PersonRecord blockchainSaved = personRecordRepository.save(saved);
+
         auditLogService.log(
                 actor,
                 AuditLog.Action.UPDATE,
                 "PERSON_RECORD",
-                saved.getId(),
-                "Updated person record: " + safeName(saved)
+                blockchainSaved.getId(),
+                "Updated person record and refreshed blockchain hash: " + safeName(blockchainSaved)
         );
 
-        return saved;
+        return blockchainSaved;
     }
 
     public void deleteRecord(Long id, String actor) {
@@ -149,6 +187,35 @@ public class PersonRecordService {
                 "PERSON_RECORD",
                 id,
                 "Deleted person record: " + safeName(existing)
+        );
+    }
+
+    public BlockchainVerifyResponse verifyBlockchain(Long id, String actor) {
+        PersonRecord record = getRecordById(id);
+
+        boolean verified = blockchainIntegrityService.verifyPersonRecord(record);
+
+        record.setBlockchainVerified(verified);
+        personRecordRepository.save(record);
+
+        auditLogService.log(
+                actor,
+                AuditLog.Action.SEARCH,
+                "BLOCKCHAIN_VERIFY",
+                id,
+                verified
+                        ? "Blockchain integrity verification successful"
+                        : "Blockchain integrity verification failed"
+        );
+
+        return new BlockchainVerifyResponse(
+                id,
+                verified,
+                record.getBlockchainHash(),
+                record.getBlockchainTxHash(),
+                verified
+                        ? "Record integrity verified successfully"
+                        : "Record integrity verification failed"
         );
     }
 

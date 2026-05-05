@@ -15,37 +15,37 @@ public class PersonRecord {
 
     private Long caseId;
 
-    @Column(length = 2000)
+    @Column(columnDefinition = "TEXT")
     private String firstName;
 
-    @Column(length = 2000)
+    @Column(columnDefinition = "TEXT")
     private String lastName;
 
-    @Column(length = 2000)
+    @Column(columnDefinition = "TEXT")
     private String fullName;
 
-    @Column(length = 2000)
+    @Column(columnDefinition = "TEXT")
     private String jobTitle;
 
-    @Column(length = 2000)
+    @Column(columnDefinition = "TEXT")
     private String company;
 
-    @Column(length = 2000)
+    @Column(columnDefinition = "TEXT")
     private String location;
 
-    @Column(length = 2000)
+    @Column(columnDefinition = "TEXT")
     private String email;
 
-    @Column(length = 2000)
+    @Column(columnDefinition = "TEXT")
     private String phoneNumber;
 
-    @Column(length = 3000)
+    @Column(columnDefinition = "TEXT")
     private String profilePhotoUrl;
 
-    @Column(length = 3000)
+    @Column(columnDefinition = "TEXT")
     private String sourceUrl;
 
-    @Column(length = 1000)
+    @Column(columnDefinition = "TEXT")
     private String sourceType;
 
     @Column(columnDefinition = "TEXT")
@@ -66,6 +66,14 @@ public class PersonRecord {
 
     @Column(length = 255)
     private String phoneHash;
+
+    @Column(columnDefinition = "TEXT")
+    private String blockchainHash;
+
+    @Column(columnDefinition = "TEXT")
+    private String blockchainTxHash;
+
+    private Boolean blockchainVerified = false;
 
     public PersonRecord() {
     }
@@ -281,5 +289,29 @@ public class PersonRecord {
 
     public void setPhoneHash(String phoneHash) {
         this.phoneHash = phoneHash;
+    }
+
+    public String getBlockchainHash() {
+        return blockchainHash;
+    }
+
+    public void setBlockchainHash(String blockchainHash) {
+        this.blockchainHash = blockchainHash;
+    }
+
+    public String getBlockchainTxHash() {
+        return blockchainTxHash;
+    }
+
+    public void setBlockchainTxHash(String blockchainTxHash) {
+        this.blockchainTxHash = blockchainTxHash;
+    }
+
+    public Boolean getBlockchainVerified() {
+        return blockchainVerified;
+    }
+
+    public void setBlockchainVerified(Boolean blockchainVerified) {
+        this.blockchainVerified = blockchainVerified;
     }
 }
