@@ -8,17 +8,22 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
 @Component
 public class LocalMistralClient {
 
-    @Value("${mistral.endpoint}")
-    private String endpoint;
+    @Value("${groq.api-key}")
+    private String apiKey;
 
-    @Value("${mistral.model}")
+    @Value("${groq.model}")
     private String model;
 
-    private final HttpClient httpClient = HttpClient.newHttpClient();
+    private static final String GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
+
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(30))
+            .build();
 
     public String generate(String prompt) {
         try {
@@ -36,7 +41,7 @@ public class LocalMistralClient {
                         }
                       ],
                       "temperature": 0.3,
-                      "max_tokens": 700
+                      "max_tokens": 500
                     }
                     """.formatted(
                     escapeJson(model),
@@ -44,8 +49,10 @@ public class LocalMistralClient {
             );
 
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(endpoint))
+                    .uri(URI.create(GROQ_ENDPOINT))
                     .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer " + apiKey)
+                    .timeout(Duration.ofSeconds(30))
                     .POST(HttpRequest.BodyPublishers.ofString(requestBody, StandardCharsets.UTF_8))
                     .build();
 
@@ -55,13 +62,13 @@ public class LocalMistralClient {
             );
 
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                return "Mistral server error: HTTP " + response.statusCode() + "\n" + response.body();
+                return "Groq API error: HTTP " + response.statusCode() + "\n" + response.body();
             }
 
             return extractContent(response.body());
 
         } catch (Exception e) {
-            return "Error calling local Mistral server: " + e.getMessage();
+            return "Error calling Groq API: " + e.getMessage();
         }
     }
 
@@ -71,17 +78,6 @@ public class LocalMistralClient {
 
         if (start >= 0) {
             start += marker.length();
-            int end = findJsonStringEnd(json, start);
-            if (end > start) {
-                return unescapeJson(json.substring(start, end)).trim();
-            }
-        }
-
-        String textMarker = "\"text\":\"";
-        start = json.indexOf(textMarker);
-
-        if (start >= 0) {
-            start += textMarker.length();
             int end = findJsonStringEnd(json, start);
             if (end > start) {
                 return unescapeJson(json.substring(start, end)).trim();

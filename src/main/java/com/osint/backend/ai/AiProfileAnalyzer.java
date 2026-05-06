@@ -14,7 +14,7 @@ public class AiProfileAnalyzer {
 
     public String analyze(PersonRecord person) {
         String prompt = """
-                Analyze this OSINT person profile using only the public fields provided.
+                You are an OSINT intelligence analyst. Analyze this person profile and return ONLY a valid JSON object — no markdown, no code fences, no explanation.
 
                 Person:
                 Full name: %s
@@ -27,14 +27,21 @@ public class AiProfileAnalyzer {
                 Collected public text: %s
                 Analyst notes: %s
 
-                Tasks:
-                1. Identify the likely professional identity.
-                2. Summarize the public career/profile information.
-                3. Extract visible skills or competencies.
-                4. Identify public digital footprint patterns.
-                5. Mention data quality limitations and uncertainty.
-                6. Do not infer religion, politics, ethnicity, health, criminal history, or other sensitive traits.
-                7. Produce a clear academic OSINT-style summary.
+                Return ONLY this JSON structure:
+                {
+                  "professionalIdentity": "1-2 sentence summary of who this person likely is professionally",
+                  "careerSummary": "2-3 sentence summary of their career and background",
+                  "skills": ["skill1", "skill2", "skill3"],
+                  "digitalFootprint": "1-2 sentences about their online presence and platforms",
+                  "dataQuality": "1 sentence about data completeness and limitations",
+                  "osintSummary": "2-3 sentence final academic-style OSINT summary"
+                }
+
+                Rules:
+                - Do NOT infer religion, politics, ethnicity, health, or criminal history
+                - If a field is unknown, write "Insufficient public data available"
+                - skills must be a JSON array of strings, max 6 items
+                - Return ONLY the JSON object, nothing else
                 """.formatted(
                 safe(person.getFullName()),
                 safe(person.getCompany()),
