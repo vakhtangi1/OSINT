@@ -13,12 +13,26 @@ import {
     logout,
     verifyPersonBlockchain,
     searchLinkedInOsint,
-    searchSavedPersons,
-    analyzePersonProfile
+    searchSavedPersons
 } from "./api";
 import "./App.css";
 
 const API = "http://localhost:8080/api";
+
+// ── Shared helper: call /api/ai/enrich and return filled profile fields ──
+async function enrichPersonByName(name) {
+    const res = await fetch(`${API}/ai/enrich`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${localStorage.getItem("token")}`,
+        },
+        body: JSON.stringify({ name }),
+    });
+
+    if (!res.ok) throw new Error(`Enrich failed: ${res.status}`);
+    return res.json();
+}
 
 function TopUserBar({ onLogout }) {
     return (
@@ -32,9 +46,9 @@ function TopUserBar({ onLogout }) {
             </Link>
 
             <span>
-        Logged in as {localStorage.getItem("username")} (
+                Logged in as {localStorage.getItem("username")} (
                 {localStorage.getItem("role")})
-      </span>
+            </span>
 
             <button
                 className="logout-btn"
@@ -58,6 +72,12 @@ function Dashboard() {
     const [linkedInResults, setLinkedInResults] = useState([]);
     const [linkedInLoading, setLinkedInLoading] = useState(false);
     const [savedPersons, setSavedPersons] = useState([]);
+
+    // AI person search on dashboard
+    const [enrichSearch, setEnrichSearch] = useState("");
+    const [enriching, setEnriching] = useState(false);
+    const [enrichResult, setEnrichResult] = useState(null);
+    const [enrichError, setEnrichError] = useState(null);
 
     const [form, setForm] = useState({
         title: "",
@@ -105,17 +125,12 @@ function Dashboard() {
             description: c.description || "",
             status: c.status || "OPEN",
         });
-
         window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
     async function deleteCase(id) {
         if (!window.confirm("Delete this case?")) return;
-
-        await apiFetch(`/cases/${id}`, {
-            method: "DELETE",
-        });
-
+        await apiFetch(`/cases/${id}`, { method: "DELETE" });
         loadCases();
     }
 
@@ -123,24 +138,12 @@ function Dashboard() {
         return text
             .normalize("NFD")
             .replace(/[\u0300-\u036f]/g, "")
-            .replace(/ą/g, "a")
-            .replace(/č/g, "c")
-            .replace(/ę/g, "e")
-            .replace(/ė/g, "e")
-            .replace(/į/g, "i")
-            .replace(/š/g, "s")
-            .replace(/ų/g, "u")
-            .replace(/ū/g, "u")
-            .replace(/ž/g, "z")
-            .replace(/Ą/g, "A")
-            .replace(/Č/g, "C")
-            .replace(/Ę/g, "E")
-            .replace(/Ė/g, "E")
-            .replace(/Į/g, "I")
-            .replace(/Š/g, "S")
-            .replace(/Ų/g, "U")
-            .replace(/Ū/g, "U")
-            .replace(/Ž/g, "Z");
+            .replace(/ą/g, "a").replace(/č/g, "c").replace(/ę/g, "e")
+            .replace(/ė/g, "e").replace(/į/g, "i").replace(/š/g, "s")
+            .replace(/ų/g, "u").replace(/ū/g, "u").replace(/ž/g, "z")
+            .replace(/Ą/g, "A").replace(/Č/g, "C").replace(/Ę/g, "E")
+            .replace(/Ė/g, "E").replace(/Į/g, "I").replace(/Š/g, "S")
+            .replace(/Ų/g, "U").replace(/Ū/g, "U").replace(/Ž/g, "Z");
     }
 
     async function generateQueries() {
@@ -162,23 +165,17 @@ function Dashboard() {
             {
                 title: "LinkedIn Profile Search",
                 query: `site:linkedin.com/in ${exact}`,
-                url: `https://www.google.com/search?q=${encodeURIComponent(
-                    `site:linkedin.com/in ${exact}`
-                )}`,
+                url: `https://www.google.com/search?q=${encodeURIComponent(`site:linkedin.com/in ${exact}`)}`,
             },
             {
                 title: "GitHub Search",
                 query: `site:github.com ${exact}`,
-                url: `https://www.google.com/search?q=${encodeURIComponent(
-                    `site:github.com ${exact}`
-                )}`,
+                url: `https://www.google.com/search?q=${encodeURIComponent(`site:github.com ${exact}`)}`,
             },
             {
                 title: "PDF Documents",
                 query: `${exact} filetype:pdf`,
-                url: `https://www.google.com/search?q=${encodeURIComponent(
-                    `${exact} filetype:pdf`
-                )}`,
+                url: `https://www.google.com/search?q=${encodeURIComponent(`${exact} filetype:pdf`)}`,
             },
             {
                 title: "DuckDuckGo",
@@ -218,6 +215,25 @@ function Dashboard() {
         alert("Copied");
     }
 
+    async function handleDashboardEnrich() {
+        if (!enrichSearch.trim()) {
+            alert("Enter a person name to search");
+            return;
+        }
+        setEnriching(true);
+        setEnrichResult(null);
+        setEnrichError(null);
+        try {
+            const result = await enrichPersonByName(enrichSearch.trim());
+            setEnrichResult(result);
+        } catch (err) {
+            console.error(err);
+            setEnrichError("Search failed. Make sure the backend is running.");
+        } finally {
+            setEnriching(false);
+        }
+    }
+
     return (
         <div className="page">
             <header className="main-header">
@@ -227,20 +243,17 @@ function Dashboard() {
 
             <section className="card">
                 <h2>{editingId ? "Edit Case" : "Create New Case"}</h2>
-
                 <div className="case-form-row">
                     <input
                         placeholder="Case title"
                         value={form.title}
                         onChange={(e) => setForm({ ...form, title: e.target.value })}
                     />
-
                     <input
                         placeholder="Case description"
                         value={form.description}
                         onChange={(e) => setForm({ ...form, description: e.target.value })}
                     />
-
                     <select
                         value={form.status}
                         onChange={(e) => setForm({ ...form, status: e.target.value })}
@@ -249,30 +262,84 @@ function Dashboard() {
                         <option value="IN_PROGRESS">IN_PROGRESS</option>
                         <option value="CLOSED">CLOSED</option>
                     </select>
-
                     <button onClick={saveCase}>
                         {editingId ? "Update Case" : "Create Case"}
                     </button>
                 </div>
             </section>
 
+            {/* ── AI Person Search on Dashboard ── */}
+            <section className="card">
+                <h2>🔍 AI Person Search</h2>
+                <p className="empty-text" style={{ marginBottom: "1rem" }}>
+                    Search any person by name — AI will find their public profile info from LinkedIn, GitHub, Google and other sources.
+                </p>
+
+                <div className="query-row">
+                    <input
+                        placeholder="Enter full name (e.g. Jonas Jonaitis, Elon Musk...)"
+                        value={enrichSearch}
+                        onChange={(e) => setEnrichSearch(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && handleDashboardEnrich()}
+                    />
+                    <button onClick={handleDashboardEnrich} disabled={enriching}>
+                        {enriching ? "Searching..." : "Search Person"}
+                    </button>
+                </div>
+
+                {enriching && (
+                    <p className="empty-text" style={{ marginTop: "1rem" }}>
+                        Searching public sources... this may take a few seconds.
+                    </p>
+                )}
+
+                {enrichError && (
+                    <p className="warn-text" style={{ marginTop: "1rem" }}>{enrichError}</p>
+                )}
+
+                {enrichResult && !enriching && (
+                    <div className="query-results" style={{ marginTop: "1rem" }}>
+                        <div className="query-box" style={{ flexDirection: "column", alignItems: "flex-start", gap: "10px" }}>
+                            <div style={{ width: "100%" }}>
+                                <strong style={{ fontSize: "16px" }}>
+                                    {enrichResult.fullName || enrichSearch}
+                                </strong>
+                                <p style={{ margin: "4px 0 0" }}>
+                                    {[enrichResult.jobTitle, enrichResult.company, enrichResult.location]
+                                        .filter(Boolean).join(" · ")}
+                                </p>
+                                {enrichResult.collectedText && (
+                                    <p style={{ marginTop: "8px", fontSize: "13px", opacity: 0.8 }}>
+                                        {enrichResult.collectedText.substring(0, 250)}
+                                        {enrichResult.collectedText.length > 250 ? "…" : ""}
+                                    </p>
+                                )}
+                                <p style={{ marginTop: "6px", fontSize: "12px", opacity: 0.6 }}>
+                                    Confidence: {Math.round((enrichResult.confidenceScore || 0) * 100)}% · Source: {enrichResult.sourceType}
+                                </p>
+                            </div>
+                            <p className="empty-text" style={{ fontSize: "13px" }}>
+                                💡 Open a case and use <strong>Search &amp; Auto-Fill</strong> to add this person to an investigation with all fields filled automatically.
+                            </p>
+                        </div>
+                    </div>
+                )}
+            </section>
+
             <section className="card">
                 <h2>OSINT Query Builder</h2>
-
                 <div className="query-row">
                     <input
                         placeholder="Enter keyword, name, username, company, etc."
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                     />
-
                     <select value={queryType} onChange={(e) => setQueryType(e.target.value)}>
                         <option>General</option>
                         <option>Email</option>
                         <option>Phone</option>
                         <option>Social</option>
                     </select>
-
                     <button onClick={generateQueries}>Generate</button>
                 </div>
 
@@ -284,12 +351,9 @@ function Dashboard() {
                                     <strong>{q.title}</strong>
                                     <p>{q.query}</p>
                                 </div>
-
                                 <div className="query-actions">
                                     <button onClick={() => copyQuery(q.query)}>Copy</button>
-                                    <a href={q.url} target="_blank" rel="noreferrer">
-                                        Search
-                                    </a>
+                                    <a href={q.url} target="_blank" rel="noreferrer">Search</a>
                                 </div>
                             </div>
                         ))}
@@ -299,7 +363,6 @@ function Dashboard() {
                 {savedPersons.length > 0 && (
                     <div className="query-results">
                         <h3>Saved Person Records</h3>
-
                         {savedPersons.map((person) => (
                             <div className="query-box" key={person.id}>
                                 <div>
@@ -311,11 +374,8 @@ function Dashboard() {
                                             .join(" — ") || "No details"}
                                     </p>
                                 </div>
-
                                 <div className="query-actions">
-                                    <a href={`/person/${person.id}`} target="_blank" rel="noreferrer">
-                                        Open
-                                    </a>
+                                    <a href={`/person/${person.id}`} target="_blank" rel="noreferrer">Open</a>
                                 </div>
                             </div>
                         ))}
@@ -327,7 +387,6 @@ function Dashboard() {
                 {linkedInResults.length > 0 && (
                     <div className="query-results">
                         <h3>LinkedIn OSINT Results</h3>
-
                         {linkedInResults.map((item, index) => (
                             <div className="query-box" key={index}>
                                 <div>
@@ -335,11 +394,8 @@ function Dashboard() {
                                     <p>{item.snippet}</p>
                                     <small>{item.url}</small>
                                 </div>
-
                                 <div className="query-actions">
-                                    <a href={item.url} target="_blank" rel="noreferrer">
-                                        Open
-                                    </a>
+                                    <a href={item.url} target="_blank" rel="noreferrer">Open</a>
                                 </div>
                             </div>
                         ))}
@@ -349,7 +405,6 @@ function Dashboard() {
 
             <section className="card">
                 <h2>Cases</h2>
-
                 {cases.length === 0 ? (
                     <p className="empty-text">No cases found.</p>
                 ) : (
@@ -365,34 +420,22 @@ function Dashboard() {
                                 <th>Actions</th>
                             </tr>
                             </thead>
-
                             <tbody>
                             {cases.map((c) => (
                                 <tr key={c.id}>
                                     <td>{c.id}</td>
                                     <td>
-                                        <Link className="case-link" to={`/case/${c.id}`}>
-                                            {c.title}
-                                        </Link>
+                                        <Link className="case-link" to={`/case/${c.id}`}>{c.title}</Link>
                                     </td>
                                     <td>
-                      <span className={`status-pill ${c.status}`}>
-                        {c.status}
-                      </span>
+                                        <span className={`status-pill ${c.status}`}>{c.status}</span>
                                     </td>
                                     <td>{c.description}</td>
                                     <td>{formatDate(c.createdAt)}</td>
                                     <td>
                                         <div className="action-row">
-                                            <button className="edit-btn" onClick={() => editCase(c)}>
-                                                Edit
-                                            </button>
-                                            <button
-                                                className="delete-btn"
-                                                onClick={() => deleteCase(c.id)}
-                                            >
-                                                Delete
-                                            </button>
+                                            <button className="edit-btn" onClick={() => editCase(c)}>Edit</button>
+                                            <button className="delete-btn" onClick={() => deleteCase(c.id)}>Delete</button>
                                         </div>
                                     </td>
                                 </tr>
@@ -412,6 +455,12 @@ function CaseDetails() {
 
     const [caseData, setCaseData] = useState(null);
     const [people, setPeople] = useState([]);
+
+    // enrich / auto-fill state
+    const [enrichSearch, setEnrichSearch] = useState("");
+    const [enriching, setEnriching] = useState(false);
+    const [enrichError, setEnrichError] = useState(null);
+    const [enrichDone, setEnrichDone] = useState(false);
 
     const emptyForm = {
         firstName: "",
@@ -447,6 +496,49 @@ function CaseDetails() {
         setPeople(Array.isArray(data) ? data : []);
     }
 
+    // Search person by name → auto-fill all form fields
+    async function handleEnrichAndFill() {
+        if (!enrichSearch.trim()) {
+            alert("Enter a person name to search");
+            return;
+        }
+        setEnriching(true);
+        setEnrichError(null);
+        setEnrichDone(false);
+        try {
+            const result = await enrichPersonByName(enrichSearch.trim());
+
+            setPersonForm({
+                firstName:       result.firstName       || "",
+                lastName:        result.lastName        || "",
+                fullName:        result.fullName        || enrichSearch.trim(),
+                company:         result.company         || "",
+                jobTitle:        result.jobTitle        || "",
+                location:        result.location        || "",
+                email:           result.email           || "",
+                phoneNumber:     result.phoneNumber     || "",
+                profilePhotoUrl: result.profilePhotoUrl || "",
+                sourceUrl:       result.sourceUrl       || "",
+                sourceType:      result.sourceType      || "LINKEDIN",
+                collectedText:   result.collectedText   || "",
+                notes:           result.notes           || "",
+                confidenceScore: result.confidenceScore ?? 0.8,
+            });
+
+            setEnrichDone(true);
+
+            // scroll to the filled form
+            setTimeout(() => {
+                document.getElementById("person-form-section")?.scrollIntoView({ behavior: "smooth" });
+            }, 150);
+        } catch (err) {
+            console.error(err);
+            setEnrichError("Search failed. Make sure the backend is running and Groq API key is set.");
+        } finally {
+            setEnriching(false);
+        }
+    }
+
     async function savePerson() {
         const fullName =
             personForm.fullName ||
@@ -467,16 +559,14 @@ function CaseDetails() {
         });
 
         setPersonForm(emptyForm);
+        setEnrichSearch("");
+        setEnrichDone(false);
         loadPeople();
     }
 
     async function deletePerson(personId) {
         if (!window.confirm("Delete person?")) return;
-
-        await apiFetch(`/person-records/${personId}`, {
-            method: "DELETE",
-        });
-
+        await apiFetch(`/person-records/${personId}`, { method: "DELETE" });
         loadPeople();
     }
 
@@ -500,35 +590,70 @@ function CaseDetails() {
 
             <section className="case-detail-card">
                 <h1>{caseData.title}</h1>
-
                 <div className="detail-grid">
                     <div className="detail-box">
                         <h3>Case ID</h3>
                         <p>{caseData.id}</p>
                     </div>
-
                     <div className="detail-box">
                         <h3>Status</h3>
                         <p>{caseData.status}</p>
                     </div>
-
                     <div className="detail-box">
                         <h3>Created At</h3>
                         <p>{formatDate(caseData.createdAt)}</p>
                     </div>
                 </div>
-
                 <div className="detail-description">
                     <h3>Case Description</h3>
                     <p>{caseData.description}</p>
                 </div>
-
                 <button className="wide-blue-btn" onClick={exportReport}>
                     Export Investigation PDF Report
                 </button>
             </section>
 
+            {/* ── Search & Auto-Fill inside Case ── */}
             <section className="card">
+                <h2>🔍 Search &amp; Auto-Fill Person</h2>
+                <p className="empty-text" style={{ marginBottom: "1rem" }}>
+                    Type a person's name — AI will search LinkedIn, GitHub, Google and automatically fill all fields below.
+                </p>
+
+                <div className="query-row">
+                    <input
+                        placeholder="Enter full name (e.g. Jonas Jonaitis, Elon Musk...)"
+                        value={enrichSearch}
+                        onChange={(e) => {
+                            setEnrichSearch(e.target.value);
+                            setEnrichDone(false);
+                        }}
+                        onKeyDown={(e) => e.key === "Enter" && handleEnrichAndFill()}
+                    />
+                    <button onClick={handleEnrichAndFill} disabled={enriching}>
+                        {enriching ? "Searching..." : "🔍 Search & Auto-Fill"}
+                    </button>
+                </div>
+
+                {enriching && (
+                    <p className="empty-text" style={{ marginTop: "1rem" }}>
+                        AI is searching public sources for this person... please wait.
+                    </p>
+                )}
+
+                {enrichError && (
+                    <p className="warn-text" style={{ marginTop: "0.75rem" }}>{enrichError}</p>
+                )}
+
+                {enrichDone && !enriching && (
+                    <p className="good-text" style={{ marginTop: "0.75rem" }}>
+                        ✓ All fields filled for <strong>{personForm.fullName}</strong> — review below, then save to case.
+                    </p>
+                )}
+            </section>
+
+            {/* ── Add Person Form (auto-filled or manual) ── */}
+            <section className="card" id="person-form-section">
                 <h2>Add Person Profile</h2>
 
                 <div className="person-form">
@@ -617,12 +742,10 @@ function CaseDetails() {
                                         <span>No Photo</span>
                                     )}
                                 </div>
-
                                 <h3>{person.fullName}</h3>
                                 <p>{person.jobTitle}</p>
                                 <p>{person.company}</p>
                                 <p>{person.location}</p>
-
                                 <div className="person-actions">
                                     <Link to={`/person/${person.id}`}>View Details</Link>
                                     <button onClick={() => deletePerson(person.id)}>Delete</button>
@@ -645,7 +768,7 @@ function PersonDetails() {
     const [verifying, setVerifying] = useState(false);
     const [revealed, setRevealed] = useState(false);
 
-    // NEW: AI analysis state
+    // AI analysis state — uses existing /api/ai/analyze/person/{id}
     const [report, setReport] = useState(null);
     const [analyzing, setAnalyzing] = useState(false);
     const [analyzeError, setAnalyzeError] = useState(null);
@@ -678,14 +801,18 @@ function PersonDetails() {
         }
     }
 
-    // NEW: AI analysis function
+    // Uses your existing Groq-powered backend endpoint
     async function analyzePerson() {
         setAnalyzing(true);
         setReport(null);
         setAnalyzeError(null);
 
         try {
-            const data = await analyzePersonProfile(id);
+            const data = await apiFetch(`/ai/analyze/person/${id}`, {
+                method: "POST",
+            });
+
+            // backend returns AiPersonAnalysisResponse
             setReport(data);
         } catch (err) {
             console.error("Analysis failed:", err);
@@ -707,6 +834,31 @@ function PersonDetails() {
         return value;
     }
 
+    // Helper to clean and shorten summary text
+    function getCleanSummary(summary) {
+        if (!summary) return "No summary available.";
+        // Remove markdown bold/asterisks
+        let cleaned = summary.replace(/\*\*/g, "");
+        // If it's too long, take first 500 chars and add ellipsis
+        if (cleaned.length > 600) {
+            return cleaned.substring(0, 600) + "...";
+        }
+        return cleaned;
+    }
+
+    // Parse confidenceAssessment into named parts (pipe-separated)
+    function parseAssessment(assessment) {
+        if (!assessment) return { professionalIdentity: "", careerSummary: "", digitalFootprint: "", dataQuality: "" };
+
+        const sections = assessment.split("|").map(s => s.trim()).filter(Boolean);
+        return {
+            professionalIdentity: sections[0] || "",
+            careerSummary: sections[1] || "",
+            digitalFootprint: sections[2] || "",
+            dataQuality: sections[3] || ""
+        };
+    }
+
     if (!person) {
         return (
             <div className="page">
@@ -716,6 +868,7 @@ function PersonDetails() {
     }
 
     const completeness = Math.min(100, Math.max(0, report?.dataCompleteness ?? 0));
+    const assessment = parseAssessment(report?.confidenceAssessment);
 
     return (
         <div className="page">
@@ -758,12 +911,10 @@ function PersonDetails() {
                         <h3>Company</h3>
                         <p>{cleanField(person.company)}</p>
                     </div>
-
                     <div className="detail-box">
                         <h3>Job Title</h3>
                         <p>{cleanField(person.jobTitle)}</p>
                     </div>
-
                     <div className="detail-box">
                         <h3>Location</h3>
                         <p>{cleanField(person.location)}</p>
@@ -796,7 +947,6 @@ function PersonDetails() {
                                 the stored blockchain integrity hash.
                             </p>
                         </div>
-
                         <button
                             className="verify-btn"
                             onClick={verifyBlockchain}
@@ -816,56 +966,39 @@ function PersonDetails() {
                         <div className="blockchain-box">
                             <h3>Status</h3>
                             <p className={person.blockchainVerified ? "good-text" : "warn-text"}>
-                                {person.blockchainVerified
-                                    ? "Integrity Verified"
-                                    : "Pending Verification"}
+                                {person.blockchainVerified ? "Integrity Verified" : "Pending Verification"}
                             </p>
                         </div>
-
                         <div className="blockchain-box">
                             <h3>Record Hash</h3>
-                            <p title={person.blockchainHash || ""}>
-                                {shortHash(person.blockchainHash)}
-                            </p>
+                            <p title={person.blockchainHash || ""}>{shortHash(person.blockchainHash)}</p>
                         </div>
-
                         <div className="blockchain-box">
                             <h3>Transaction Hash</h3>
-                            <p title={person.blockchainTxHash || ""}>
-                                {shortHash(person.blockchainTxHash)}
-                            </p>
+                            <p title={person.blockchainTxHash || ""}>{shortHash(person.blockchainTxHash)}</p>
                         </div>
                     </div>
 
                     {verifyResult && (
-                        <div
-                            className={
-                                verifyResult.verified
-                                    ? "verify-result success"
-                                    : "verify-result failed"
-                            }
-                        >
+                        <div className={verifyResult.verified ? "verify-result success" : "verify-result failed"}>
                             <strong>
-                                {verifyResult.verified
-                                    ? "Verification Successful"
-                                    : "Verification Failed"}
+                                {verifyResult.verified ? "Verification Successful" : "Verification Failed"}
                             </strong>
                             <p>{verifyResult.message}</p>
                         </div>
                     )}
                 </div>
 
-                {/* ── NEW: AI Intelligence Analysis Card ── */}
+                {/* ── AI Intelligence Analysis Card (Clean & Structured) ── */}
                 <div className="blockchain-card">
                     <div className="blockchain-title-row">
                         <div>
-                            <h2>AI Intelligence Analysis</h2>
+                            <h2>🧠 AI Intelligence Analysis</h2>
                             <p>
                                 Generate a structured intelligence report from this person's
                                 collected data using AI analysis.
                             </p>
                         </div>
-
                         <button
                             className="verify-btn"
                             onClick={analyzePerson}
@@ -876,66 +1009,160 @@ function PersonDetails() {
                     </div>
 
                     {analyzing && (
-                        <p className="empty-text">Generating intelligence report...</p>
+                        <div style={{ textAlign: "center", padding: "2rem" }}>
+                            <p className="empty-text">Generating intelligence report...</p>
+                        </div>
                     )}
 
                     {analyzeError && (
-                        <p className="warn-text">{analyzeError}</p>
+                        <p className="warn-text" style={{ textAlign: "center" }}>{analyzeError}</p>
                     )}
 
                     {report && !analyzing && (
-                        <>
-                            <div className="detail-description">
-                                <h3>Profile Summary</h3>
-                                <p>{report.summary}</p>
+                        <div style={{ marginTop: "1rem" }}>
+                            {/* Summary - Clean and concise */}
+                            <div className="detail-description" style={{ marginBottom: "1.5rem" }}>
+                                <h3 style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                    <span>📋</span> OSINT Summary
+                                </h3>
+                                <p style={{ lineHeight: "1.6", fontSize: "14px" }}>
+                                    {getCleanSummary(report.summary)}
+                                </p>
                             </div>
 
+                            {/* 3-Column Key Insights Grid */}
+                            <div className="blockchain-grid" style={{ marginBottom: "1.5rem" }}>
+                                {assessment.professionalIdentity && (
+                                    <div className="blockchain-box">
+                                        <h3 style={{ fontSize: "14px", marginBottom: "8px" }}>👤 Professional Identity</h3>
+                                        <p style={{ fontSize: "13px", lineHeight: "1.5", color: "#555" }}>
+                                            {assessment.professionalIdentity.length > 120
+                                                ? assessment.professionalIdentity.substring(0, 120) + "..."
+                                                : assessment.professionalIdentity}
+                                        </p>
+                                    </div>
+                                )}
+                                {assessment.careerSummary && (
+                                    <div className="blockchain-box">
+                                        <h3 style={{ fontSize: "14px", marginBottom: "8px" }}>💼 Career Summary</h3>
+                                        <p style={{ fontSize: "13px", lineHeight: "1.5", color: "#555" }}>
+                                            {assessment.careerSummary.length > 120
+                                                ? assessment.careerSummary.substring(0, 120) + "..."
+                                                : assessment.careerSummary}
+                                        </p>
+                                    </div>
+                                )}
+                                {assessment.digitalFootprint && (
+                                    <div className="blockchain-box">
+                                        <h3 style={{ fontSize: "14px", marginBottom: "8px" }}>🌐 Digital Footprint</h3>
+                                        <p style={{ fontSize: "13px", lineHeight: "1.5", color: "#555" }}>
+                                            {assessment.digitalFootprint.length > 120
+                                                ? assessment.digitalFootprint.substring(0, 120) + "..."
+                                                : assessment.digitalFootprint}
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Skills Tags */}
                             {report.keyTraits?.length > 0 && (
-                                <div className="detail-description">
-                                    <h3>Key Traits</h3>
-                                    <div className="action-row" style={{ flexWrap: "wrap", gap: "8px" }}>
-                                        {report.keyTraits.map((trait, i) => (
-                                            <span key={i} className="status-pill IN_PROGRESS">
+                                <div className="detail-description" style={{ marginBottom: "1.5rem" }}>
+                                    <h3 style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                        <span>🔧</span> Skills & Competencies
+                                    </h3>
+                                    <div className="action-row" style={{ flexWrap: "wrap", gap: "8px", marginTop: "8px" }}>
+                                        {report.keyTraits.slice(0, 8).map((trait, i) => (
+                                            <span key={i} className="status-pill IN_PROGRESS" style={{ fontSize: "12px" }}>
                                                 {trait}
                                             </span>
                                         ))}
+                                        {report.keyTraits.length > 8 && (
+                                            <span className="status-pill" style={{ fontSize: "12px", opacity: 0.7 }}>
+                                                +{report.keyTraits.length - 8} more
+                                            </span>
+                                        )}
                                     </div>
                                 </div>
                             )}
 
-                            <div className="detail-description">
-                                <h3>Risk Factors</h3>
-                                {report.riskFactors?.length > 0 ? (
-                                    report.riskFactors.map((rf, i) => (
-                                        <p key={i} className="warn-text">• {rf}</p>
-                                    ))
-                                ) : (
-                                    <p className="good-text">No significant risk factors identified.</p>
-                                )}
-                            </div>
-
-                            <div className="blockchain-grid">
+                            {/* Risk Factors & Data Metrics Row */}
+                            <div className="blockchain-grid" style={{ marginBottom: "1.5rem" }}>
                                 <div className="blockchain-box">
-                                    <h3>Data Completeness</h3>
-                                    <p className={completeness >= 70 ? "good-text" : "warn-text"}>
-                                        {completeness}%
+                                    <h3 style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                                        <span>⚠️</span> Risk Factors
+                                    </h3>
+                                    {report.riskFactors?.length > 0 ? (
+                                        <ul style={{ margin: "8px 0 0 20px", padding: 0, fontSize: "13px", color: "#d9534f" }}>
+                                            {report.riskFactors.slice(0, 3).map((rf, i) => (
+                                                <li key={i} style={{ marginBottom: "4px" }}>{rf}</li>
+                                            ))}
+                                            {report.riskFactors.length > 3 && (
+                                                <li style={{ opacity: 0.7 }}>+{report.riskFactors.length - 3} more</li>
+                                            )}
+                                        </ul>
+                                    ) : (
+                                        <p className="good-text" style={{ marginTop: "8px", fontSize: "13px" }}>
+                                            No significant risk factors identified.
+                                        </p>
+                                    )}
+                                </div>
+
+                                <div className="blockchain-box" style={{ textAlign: "center" }}>
+                                    <h3 style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px" }}>
+                                        <span>📊</span> Data Completeness
+                                    </h3>
+                                    <div style={{ marginTop: "8px" }}>
+                                        <span className={completeness >= 70 ? "good-text" : "warn-text"}
+                                              style={{ fontSize: "28px", fontWeight: "bold" }}>
+                                            {completeness}%
+                                        </span>
+                                        <div style={{
+                                            width: "100%",
+                                            height: "6px",
+                                            background: "#e9ecef",
+                                            borderRadius: "3px",
+                                            marginTop: "8px",
+                                            overflow: "hidden"
+                                        }}>
+                                            <div style={{
+                                                width: `${completeness}%`,
+                                                height: "100%",
+                                                background: completeness >= 70 ? "#28a745" : completeness >= 40 ? "#ffc107" : "#dc3545",
+                                                borderRadius: "3px"
+                                            }} />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="blockchain-box">
+                                    <h3 style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                                        <span>🔍</span> Data Quality Note
+                                    </h3>
+                                    <p style={{ fontSize: "13px", lineHeight: "1.5", marginTop: "8px", color: "#555" }}>
+                                        {assessment.dataQuality || "Analysis based on available public data sources."}
                                     </p>
                                 </div>
+                            </div>
 
-                                <div className="blockchain-box" style={{ gridColumn: "span 2" }}>
-                                    <h3>Confidence Assessment</h3>
-                                    <p>{report.confidenceAssessment}</p>
+                            {/* Recommendations */}
+                            {report.recommendations && (
+                                <div className="detail-description" style={{
+                                    background: "",
+                                    padding: "1rem",
+                                    borderRadius: "8px",
+                                    marginTop: "0.5rem"
+                                }}>
+                                    <h3 style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
+                                        <span>✅</span> Recommended Next Steps
+                                    </h3>
+                                    <p style={{ fontSize: "13px", lineHeight: "1.6", margin: 0 }}>
+                                        {report.recommendations}
+                                    </p>
                                 </div>
-                            </div>
-
-                            <div className="detail-description">
-                                <h3>Recommended Next Steps</h3>
-                                <p>{report.recommendations}</p>
-                            </div>
-                        </>
+                            )}
+                        </div>
                     )}
                 </div>
-                {/* ── END: AI Intelligence Analysis Card ── */}
 
             </section>
         </div>
@@ -955,13 +1182,10 @@ function AdminAuditLogs() {
     async function loadLogs() {
         try {
             const query = new URLSearchParams();
-
             query.set("page", page);
             query.set("size", 25);
-
             if (actor.trim()) query.set("actor", actor.trim());
             if (action.trim()) query.set("action", action.trim());
-
             const data = await apiFetch(`/audit-logs?${query.toString()}`);
             setLogs(data.content || []);
         } catch (err) {
@@ -974,7 +1198,6 @@ function AdminAuditLogs() {
         <div className="page">
             <section className="case-detail-card">
                 <h1>Admin Security Dashboard</h1>
-
                 <div className="detail-description">
                     <h3>Audit Monitoring</h3>
                     <p>
@@ -986,14 +1209,12 @@ function AdminAuditLogs() {
 
             <section className="card">
                 <h2>Audit Log Filters</h2>
-
                 <div className="query-row">
                     <input
                         placeholder="Filter by actor / username"
                         value={actor}
                         onChange={(e) => setActor(e.target.value)}
                     />
-
                     <select value={action} onChange={(e) => setAction(e.target.value)}>
                         <option value="">All Actions</option>
                         <option value="LOGIN">LOGIN</option>
@@ -1005,33 +1226,18 @@ function AdminAuditLogs() {
                         <option value="IMPORT">IMPORT</option>
                         <option value="EXPORT">EXPORT</option>
                     </select>
-
-                    <button
-                        onClick={() => {
-                            setPage(0);
-                            loadLogs();
-                        }}
-                    >
-                        Apply Filter
-                    </button>
-
-                    <button
-                        className="edit-btn"
-                        onClick={() => {
-                            setActor("");
-                            setAction("");
-                            setPage(0);
-                            setTimeout(loadLogs, 100);
-                        }}
-                    >
-                        Reset
-                    </button>
+                    <button onClick={() => { setPage(0); loadLogs(); }}>Apply Filter</button>
+                    <button className="edit-btn" onClick={() => {
+                        setActor("");
+                        setAction("");
+                        setPage(0);
+                        setTimeout(loadLogs, 100);
+                    }}>Reset</button>
                 </div>
             </section>
 
             <section className="card">
                 <h2>System Audit Logs</h2>
-
                 {logs.length === 0 ? (
                     <p className="empty-text">No audit logs found.</p>
                 ) : (
@@ -1047,16 +1253,13 @@ function AdminAuditLogs() {
                                 <th>Details</th>
                             </tr>
                             </thead>
-
                             <tbody>
                             {logs.map((log) => (
                                 <tr key={log.id}>
                                     <td>{formatDate(log.timestamp)}</td>
                                     <td>{log.actor || "unknown"}</td>
                                     <td>
-                      <span className={`status-pill audit-${log.action}`}>
-                        {log.action}
-                      </span>
+                                        <span className={`status-pill audit-${log.action}`}>{log.action}</span>
                                     </td>
                                     <td>{log.entityType}</td>
                                     <td>{log.entityId || "-"}</td>
@@ -1067,17 +1270,9 @@ function AdminAuditLogs() {
                         </table>
                     </div>
                 )}
-
                 <div className="audit-pagination">
-                    <button
-                        disabled={page === 0}
-                        onClick={() => setPage(Math.max(0, page - 1))}
-                    >
-                        Previous
-                    </button>
-
+                    <button disabled={page === 0} onClick={() => setPage(Math.max(0, page - 1))}>Previous</button>
                     <span>Page {page + 1}</span>
-
                     <button onClick={() => setPage(page + 1)}>Next</button>
                 </div>
             </section>
@@ -1118,7 +1313,6 @@ export default function App() {
     return (
         <BrowserRouter>
             <TopUserBar onLogout={() => setIsLoggedIn(false)} />
-
             <Routes>
                 <Route path="/" element={<Dashboard />} />
                 <Route path="/case/:id" element={<CaseDetails />} />

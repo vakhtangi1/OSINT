@@ -1,9 +1,3 @@
-export async function analyzePersonProfile(personId) {
-    return apiFetch(`/ai/analyze/person/${personId}`, {
-        method: "POST",
-    });
-}
-
 const API_BASE = "http://localhost:8080/api";
 
 export function getToken() {
@@ -100,4 +94,10 @@ export async function searchLinkedInOsint(name) {
     }
 
     return res.json();
+}
+
+export async function analyzePersonProfile(personId) {
+    return apiFetch(`/ai/analyze/person/${personId}`, {
+        method: "POST",
+    });
 }
