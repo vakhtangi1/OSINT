@@ -19,6 +19,81 @@ import "./App.css";
 
 const API = "http://localhost:8080/api";
 
+// ── Get user role from localStorage ──
+function getUserRole() {
+    return localStorage.getItem("role") || "USER";
+}
+
+// ── Smart avatar: only admins see photos, users see lock ──
+function getAvatarUrl(photoUrl, fullName) {
+    const role = getUserRole();
+    const fallback = `https://ui-avatars.com/api/?name=${encodeURIComponent(fullName || "?")}&background=1a73e8&color=fff&size=128&bold=true&rounded=true`;
+
+    // Non-admin users don't get to see photos
+    if (role !== "ADMIN") {
+        return null;
+    }
+
+    if (!photoUrl || !photoUrl.startsWith("http")) return fallback;
+    if (photoUrl.includes("example.com") || photoUrl.includes("placeholder")) return fallback;
+    return photoUrl;
+}
+
+// ── Photo Box Component (Handles role-based visibility) ──
+function PhotoBox({ photoUrl, fullName, size = "large" }) {
+    const role = getUserRole();
+    const isAdmin = role === "ADMIN";
+
+    const sizeStyles = size === "small"
+        ? { width: "48px", height: "48px" }
+        : { width: "100%", height: "100%", minHeight: "120px" };
+
+    if (!isAdmin) {
+        return (
+            <div style={{
+                ...sizeStyles,
+                background: "linear-gradient(135deg, #1a1a2e, #16213e)",
+                borderRadius: "12px",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "8px",
+                border: "1px solid #333"
+            }}>
+                <span style={{ fontSize: size === "small" ? "20px" : "32px" }}>🔒</span>
+                <span style={{
+                    fontSize: size === "small" ? "8px" : "10px",
+                    color: "#888",
+                    textAlign: "center",
+                    padding: "0 4px"
+                }}>
+                    Upgrade to see
+                </span>
+            </div>
+        );
+    }
+
+    const avatarUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(fullName || "?")}&background=1a73e8&color=fff&size=128&bold=true&rounded=true`;
+    const imgSrc = (photoUrl && photoUrl.startsWith("http")) ? photoUrl : avatarUrl;
+
+    return (
+        <img
+            src={imgSrc}
+            alt={fullName}
+            style={{
+                ...sizeStyles,
+                objectFit: "cover",
+                borderRadius: "12px",
+                border: "1px solid #1a73e8"
+            }}
+            onError={(e) => {
+                e.target.src = avatarUrl;
+            }}
+        />
+    );
+}
+
 // ── Shared helper: call /api/ai/enrich and return filled profile fields ──
 async function enrichPersonByName(name) {
     const res = await fetch(`${API}/ai/enrich`, {
@@ -34,7 +109,170 @@ async function enrichPersonByName(name) {
     return res.json();
 }
 
+// ── Search online and auto-save results to case ──
+function SearchAndSaveSection({ caseId, onSaved }) {
+    const [searchName, setSearchName] = useState("");
+    const [saving, setSaving] = useState(false);
+    const [savedResults, setSavedResults] = useState([]);
+    const [saveError, setSaveError] = useState(null);
+
+    async function handleSearchAndSave() {
+        if (!searchName.trim()) {
+            alert("Enter a person name to search");
+            return;
+        }
+        setSaving(true);
+        setSavedResults([]);
+        setSaveError(null);
+        try {
+            const res = await fetch(
+                `${API}/osint/search-and-save?name=${encodeURIComponent(searchName.trim())}&caseId=${caseId}`,
+                {
+                    method: "POST",
+                    headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+                }
+            );
+            if (!res.ok) throw new Error(`Failed: ${res.status}`);
+            const data = await res.json();
+            setSavedResults(Array.isArray(data) ? data : []);
+            onSaved(); // refresh people list
+        } catch (err) {
+            console.error(err);
+            setSaveError("Search failed. Make sure the backend is running.");
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    return (
+        <>
+            <div className="query-row">
+                <input
+                    placeholder="Enter full name (e.g. Jonas Jonaitis...)"
+                    value={searchName}
+                    onChange={(e) => setSearchName(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && handleSearchAndSave()}
+                />
+                <button onClick={handleSearchAndSave} disabled={saving}>
+                    {saving ? "Searching & Saving..." : "🔍 Search & Save to Case"}
+                </button>
+            </div>
+
+            {saving && (
+                <p className="empty-text" style={{ marginTop: "1rem" }}>
+                    Searching LinkedIn profiles and saving to case... please wait.
+                </p>
+            )}
+
+            {saveError && (
+                <p className="warn-text" style={{ marginTop: "0.75rem" }}>{saveError}</p>
+            )}
+
+            {savedResults.length > 0 && !saving && (
+                <div className="query-results" style={{ marginTop: "1rem" }}>
+                    <p className="good-text" style={{ marginBottom: "0.5rem" }}>
+                        ✓ {savedResults.length} person(s) found and saved to this case.
+                    </p>
+                    {savedResults.map((p, i) => (
+                        <div className="query-box" key={i}>
+                            <div>
+                                <strong>{p.fullName}</strong>
+                                <p>{[p.jobTitle, p.company, p.location].filter(Boolean).join(" · ")}</p>
+                                {p.sourceUrl && <small>{p.sourceUrl}</small>}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {savedResults.length === 0 && !saving && saveError === null && searchName && (
+                <></>
+            )}
+        </>
+    );
+}
+
+// ── Consolidated AI analysis for entire case ──
+function CaseAnalysisSection({ caseId }) {
+    const [report, setReport] = useState(null);
+    const [analyzing, setAnalyzing] = useState(false);
+    const [analyzeError, setAnalyzeError] = useState(null);
+
+    async function analyzeCase() {
+        setAnalyzing(true);
+        setReport(null);
+        setAnalyzeError(null);
+        try {
+            const data = await apiFetch(`/ai/analyze/case/${caseId}`, { method: "POST" });
+            setReport(data);
+        } catch (err) {
+            console.error(err);
+            setAnalyzeError("Analysis failed. Please try again.");
+        } finally {
+            setAnalyzing(false);
+        }
+    }
+
+    return (
+        <>
+            <div className="query-row">
+                <button onClick={analyzeCase} disabled={analyzing} className="wide-blue-btn">
+                    {analyzing ? "Analyzing..." : report ? "⚙ Re-Analyze Case" : "⚙ Analyze All People in Case"}
+                </button>
+            </div>
+
+            {analyzing && (
+                <p className="empty-text" style={{ marginTop: "1rem" }}>
+                    AI is analyzing all profiles in this case... please wait.
+                </p>
+            )}
+
+            {analyzeError && (
+                <p className="warn-text" style={{ marginTop: "0.75rem" }}>{analyzeError}</p>
+            )}
+
+            {report && !analyzing && (
+                <div style={{ marginTop: "1.5rem" }}>
+                    <div className="detail-description">
+                        <h3>📋 Consolidated Summary</h3>
+                        <p style={{ lineHeight: "1.7", fontSize: "14px" }}>
+                            {report.consolidatedSummary}
+                        </p>
+                    </div>
+
+                    <div className="blockchain-grid" style={{ marginTop: "1rem" }}>
+                        <div className="blockchain-box">
+                            <h3>👥 Profiles Analyzed</h3>
+                            <p style={{ fontSize: "28px", fontWeight: "bold" }} className="good-text">
+                                {report.profileCount}
+                            </p>
+                        </div>
+                        <div className="blockchain-box" style={{ gridColumn: "span 2" }}>
+                            <h3>🔍 Confidence Assessment</h3>
+                            <p style={{ fontSize: "13px", lineHeight: "1.6" }}>
+                                {report.confidenceAssessment}
+                            </p>
+                        </div>
+                    </div>
+
+                    {report.profileNames?.length > 0 && (
+                        <div className="detail-description" style={{ marginTop: "1rem" }}>
+                            <h3>👤 People Included</h3>
+                            <div className="action-row" style={{ flexWrap: "wrap", gap: "8px", marginTop: "8px" }}>
+                                {report.profileNames.map((name, i) => (
+                                    <span key={i} className="status-pill IN_PROGRESS">{name}</span>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+        </>
+    );
+}
+
 function TopUserBar({ onLogout }) {
+    const role = getUserRole();
     return (
         <div className="top-user-bar">
             <Link className="admin-link" to="/admin/audit-logs">
@@ -47,7 +285,7 @@ function TopUserBar({ onLogout }) {
 
             <span>
                 Logged in as {localStorage.getItem("username")} (
-                {localStorage.getItem("role")})
+                {role})
             </span>
 
             <button
@@ -300,24 +538,28 @@ function Dashboard() {
                 {enrichResult && !enriching && (
                     <div className="query-results" style={{ marginTop: "1rem" }}>
                         <div className="query-box" style={{ flexDirection: "column", alignItems: "flex-start", gap: "10px" }}>
-                            <div style={{ width: "100%" }}>
-                                <strong style={{ fontSize: "16px" }}>
-                                    {enrichResult.fullName || enrichSearch}
-                                </strong>
-                                <p style={{ margin: "4px 0 0" }}>
-                                    {[enrichResult.jobTitle, enrichResult.company, enrichResult.location]
-                                        .filter(Boolean).join(" · ")}
-                                </p>
-                                {enrichResult.collectedText && (
-                                    <p style={{ marginTop: "8px", fontSize: "13px", opacity: 0.8 }}>
-                                        {enrichResult.collectedText.substring(0, 250)}
-                                        {enrichResult.collectedText.length > 250 ? "…" : ""}
+                            <div style={{ display: "flex", alignItems: "center", gap: "14px", width: "100%" }}>
+                                <PhotoBox
+                                    photoUrl={enrichResult.profilePhotoUrl}
+                                    fullName={enrichResult.fullName || enrichSearch}
+                                    size="small"
+                                />
+                                <div style={{ flex: 1 }}>
+                                    <strong style={{ fontSize: "16px" }}>{enrichResult.fullName || enrichSearch}</strong>
+                                    <p style={{ margin: "3px 0 0" }}>
+                                        {[enrichResult.jobTitle, enrichResult.company, enrichResult.location].filter(Boolean).join(" · ")}
                                     </p>
-                                )}
-                                <p style={{ marginTop: "6px", fontSize: "12px", opacity: 0.6 }}>
-                                    Confidence: {Math.round((enrichResult.confidenceScore || 0) * 100)}% · Source: {enrichResult.sourceType}
-                                </p>
+                                    <p style={{ marginTop: "6px", fontSize: "12px", opacity: 0.6 }}>
+                                        Confidence: {Math.round((enrichResult.confidenceScore || 0) * 100)}% · Source: {enrichResult.sourceType}
+                                    </p>
+                                </div>
                             </div>
+                            {enrichResult.collectedText && (
+                                <p style={{ marginTop: "8px", fontSize: "13px", opacity: 0.8 }}>
+                                    {enrichResult.collectedText.substring(0, 250)}
+                                    {enrichResult.collectedText.length > 250 ? "…" : ""}
+                                </p>
+                            )}
                             <p className="empty-text" style={{ fontSize: "13px" }}>
                                 💡 Open a case and use <strong>Search &amp; Auto-Fill</strong> to add this person to an investigation with all fields filled automatically.
                             </p>
@@ -646,10 +888,27 @@ function CaseDetails() {
                 )}
 
                 {enrichDone && !enriching && (
-                    <p className="good-text" style={{ marginTop: "0.75rem" }}>
-                        ✓ All fields filled for <strong>{personForm.fullName}</strong> — review below, then save to case.
-                    </p>
+                    <div style={{ display: "flex", alignItems: "center", gap: "12px", marginTop: "0.75rem" }}>
+                        <PhotoBox
+                            photoUrl={personForm.profilePhotoUrl}
+                            fullName={personForm.fullName}
+                            size="small"
+                        />
+                        <p className="good-text" style={{ margin: 0 }}>
+                            ✓ All fields filled for <strong>{personForm.fullName}</strong> — review below, then save to case.
+                        </p>
+                    </div>
                 )}
+            </section>
+
+            {/* ── Search & Save from LinkedIn/DuckDuckGo ── */}
+            <section className="card">
+                <h2>🌐 Search Online & Auto-Save to Case</h2>
+                <p className="empty-text" style={{ marginBottom: "1rem" }}>
+                    Search LinkedIn profiles via DuckDuckGo and automatically save found people directly to this case.
+                </p>
+
+                <SearchAndSaveSection caseId={id} onSaved={loadPeople} />
             </section>
 
             {/* ── Add Person Form (auto-filled or manual) ── */}
@@ -726,6 +985,15 @@ function CaseDetails() {
                 </div>
             </section>
 
+            {/* ── Consolidated Case AI Analysis ── */}
+            <section className="card">
+                <h2>🧠 Case Intelligence Report</h2>
+                <p className="empty-text" style={{ marginBottom: "1rem" }}>
+                    Run a consolidated AI analysis across all people connected to this case.
+                </p>
+                <CaseAnalysisSection caseId={id} />
+            </section>
+
             <section className="card">
                 <h2>People Connected to This Case</h2>
 
@@ -736,11 +1004,11 @@ function CaseDetails() {
                         {people.map((person) => (
                             <div className="person-card" key={person.id}>
                                 <div className="photo-box">
-                                    {person.profilePhotoUrl ? (
-                                        <img src={person.profilePhotoUrl} alt={person.fullName} />
-                                    ) : (
-                                        <span>No Photo</span>
-                                    )}
+                                    <PhotoBox
+                                        photoUrl={person.profilePhotoUrl}
+                                        fullName={person.fullName}
+                                        size="large"
+                                    />
                                 </div>
                                 <h3>{person.fullName}</h3>
                                 <p>{person.jobTitle}</p>
@@ -869,6 +1137,8 @@ function PersonDetails() {
 
     const completeness = Math.min(100, Math.max(0, report?.dataCompleteness ?? 0));
     const assessment = parseAssessment(report?.confidenceAssessment);
+    const role = getUserRole();
+    const isAdmin = role === "ADMIN";
 
     return (
         <div className="page">
@@ -878,6 +1148,31 @@ function PersonDetails() {
 
             <section className="case-detail-card">
                 <div className="person-detail-header">
+                    <div style={{ display: "flex", alignItems: "center", gap: "16px", marginBottom: "1rem" }}>
+                        {isAdmin ? (
+                            <img
+                                src={person.profilePhotoUrl && person.profilePhotoUrl.startsWith("http")
+                                    ? person.profilePhotoUrl
+                                    : `https://ui-avatars.com/api/?name=${encodeURIComponent(person.fullName || "?")}&background=1a73e8&color=fff&size=96&bold=true&rounded=true`}
+                                alt={person.fullName}
+                                style={{ width: "80px", height: "80px", borderRadius: "50%", border: "3px solid #1a73e8", objectFit: "cover" }}
+                                onError={(e) => {
+                                    e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(person.fullName || "?")}&background=1a73e8&color=fff&size=96&bold=true&rounded=true`;
+                                }}
+                            />
+                        ) : (
+                            <div style={{
+                                width: "80px", height: "80px", borderRadius: "50%",
+                                background: "linear-gradient(135deg, #1a1a2e, #16213e)",
+                                display: "flex", flexDirection: "column",
+                                alignItems: "center", justifyContent: "center",
+                                border: "3px solid #666"
+                            }}>
+                                <span style={{ fontSize: "28px" }}>🔒</span>
+                                <span style={{ fontSize: "9px", color: "#888" }}>Upgrade</span>
+                            </div>
+                        )}
+                    </div>
                     <div>
                         <h1>{person.fullName}</h1>
                         <p className="subtitle-soft">
@@ -1164,6 +1459,12 @@ function PersonDetails() {
                     )}
                 </div>
 
+                {/* ── Admin-only message ── */}
+                {!isAdmin && (
+                    <div className="warn-text" style={{ textAlign: "center", marginTop: "1rem", padding: "0.75rem", background: "#fff3cd", borderRadius: "8px" }}>
+                        🔒 <strong>Upgrade to Admin</strong> to view and edit all fields
+                    </div>
+                )}
             </section>
         </div>
     );

@@ -58,6 +58,16 @@ function PersonDetails() {
 
             <section className="case-detail-card">
                 <div className="person-detail-header">
+                    <div style={{ display: "flex", alignItems: "center", gap: "16px", marginBottom: "1rem" }}>
+                        <img
+                            src={person.profilePhotoUrl && person.profilePhotoUrl.startsWith("http")
+                                ? person.profilePhotoUrl
+                                : `https://ui-avatars.com/api/?name=${encodeURIComponent(person.fullName || "?")}&background=1a73e8&color=fff&size=96&bold=true&rounded=true`}
+                            alt={person.fullName}
+                            style={{ width: "80px", height: "80px", borderRadius: "50%", border: "3px solid #1a73e8" }}
+                        />
+                    </div>
+
                     <div>
                         <h1>{person.fullName}</h1>
                         <p className="subtitle-soft">
