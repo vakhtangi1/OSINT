@@ -85,6 +85,7 @@
             <scope>runtime</scope>
         </dependency>
 
+        <!-- JSoup for HTML parsing (free web scraping, no API keys needed) -->
         <dependency>
             <groupId>org.jsoup</groupId>
             <artifactId>jsoup</artifactId>

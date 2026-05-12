@@ -89,8 +89,9 @@ public class PersonRecord {
         location = encrypt(location);
         email = encrypt(email);
         phoneNumber = encrypt(phoneNumber);
-        profilePhotoUrl = encrypt(profilePhotoUrl);
-        sourceUrl = encrypt(sourceUrl);
+        // DO NOT ENCRYPT profilePhotoUrl and sourceUrl - they are public URLs
+        // profilePhotoUrl = encrypt(profilePhotoUrl);
+        // sourceUrl = encrypt(sourceUrl);
         sourceType = encrypt(sourceType);
         collectedText = encrypt(collectedText);
         notes = encrypt(notes);
@@ -107,8 +108,9 @@ public class PersonRecord {
         location       = tryDecrypt(location);
         email          = tryDecrypt(email);
         phoneNumber    = tryDecrypt(phoneNumber);
-        profilePhotoUrl = tryDecrypt(profilePhotoUrl);
-        sourceUrl      = tryDecrypt(sourceUrl);
+        // DO NOT DECRYPT profilePhotoUrl and sourceUrl
+        // profilePhotoUrl = tryDecrypt(profilePhotoUrl);
+        // sourceUrl = tryDecrypt(sourceUrl);
         sourceType     = tryDecrypt(sourceType);
         collectedText  = tryDecrypt(collectedText);
         notes          = tryDecrypt(notes);
@@ -120,7 +122,7 @@ public class PersonRecord {
         try {
             return CryptoUtil.decrypt(value);
         } catch (Exception e) {
-            return value; // return as-is if not encrypted (legacy plain-text rows)
+            return value;
         }
     }
 
@@ -136,16 +138,17 @@ public class PersonRecord {
         return CryptoUtil.encrypt(value);
     }
 
-    private String decrypt(String value) {
-        return CryptoUtil.decrypt(value);
-    }
-
     private String clean(String value) {
         return value == null ? null : value.trim();
     }
 
+    // Getters and Setters
     public Long getId() {
         return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
     }
 
     public Long getCaseId() {

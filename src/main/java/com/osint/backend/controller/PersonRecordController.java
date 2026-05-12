@@ -13,7 +13,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/person-records")
-@CrossOrigin(origins = "http://localhost:5173")
+@CrossOrigin(origins = "http://localhost:5173", allowedHeaders = "*", allowCredentials = "true")
 public class PersonRecordController {
 
     private final PersonRecordService personRecordService;
@@ -31,6 +31,7 @@ public class PersonRecordController {
     @PostMapping
     public PersonRecord createRecord(@RequestBody PersonRecord record,
                                      Authentication auth) {
+        System.out.println("Received person record with photo URL: " + record.getProfilePhotoUrl());
         return personRecordService.createRecord(record, actor(auth));
     }
 

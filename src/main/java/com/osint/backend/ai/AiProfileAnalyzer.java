@@ -3,6 +3,9 @@ package com.osint.backend.ai;
 import com.osint.backend.model.PersonRecord;
 import org.springframework.stereotype.Service;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+
 @Service
 public class AiProfileAnalyzer {
 

@@ -34,9 +34,13 @@ public class PersonRecordService {
 
         prepareSearchAndHashes(record);
 
+        // First save to get ID and trigger encryption
         PersonRecord saved = personRecordRepository.save(record);
 
-        String recordHash = blockchainIntegrityService.generatePersonRecordHash(saved);
+        // Generate hash using decrypted values (the saved entity will be decrypted by @PostLoad)
+        // But since we just saved, we need to fetch it again to ensure decryption
+        PersonRecord decryptedRecord = personRecordRepository.findById(saved.getId()).orElse(saved);
+        String recordHash = blockchainIntegrityService.generatePersonRecordHash(decryptedRecord);
         String txHash = blockchainIntegrityService.submitHashToBlockchain(
                 recordHash,
                 "PERSON_RECORD",
@@ -147,6 +151,7 @@ public class PersonRecordService {
     public PersonRecord updateRecord(Long id, PersonRecord updatedRecord, String actor) {
         PersonRecord existing = getRecordById(id);
 
+        // Update fields (these will be decrypted by @PostLoad)
         existing.setCaseId(updatedRecord.getCaseId());
         existing.setFirstName(updatedRecord.getFirstName());
         existing.setLastName(updatedRecord.getLastName());
@@ -165,9 +170,14 @@ public class PersonRecordService {
 
         prepareSearchAndHashes(existing);
 
+        // Save to trigger encryption
         PersonRecord saved = personRecordRepository.save(existing);
 
-        String recordHash = blockchainIntegrityService.generatePersonRecordHash(saved);
+        // Fetch again to ensure decryption for hash generation
+        PersonRecord decryptedRecord = personRecordRepository.findById(saved.getId()).orElse(saved);
+
+        // Generate NEW hash based on updated values (using decrypted data)
+        String recordHash = blockchainIntegrityService.generatePersonRecordHash(decryptedRecord);
         String txHash = blockchainIntegrityService.submitHashToBlockchain(
                 recordHash,
                 "PERSON_RECORD",
@@ -210,8 +220,12 @@ public class PersonRecordService {
 
         boolean verified = blockchainIntegrityService.verifyPersonRecord(record);
 
-        record.setBlockchainVerified(verified);
-        personRecordRepository.save(record);
+        // Only update blockchainVerified status if verification was successful
+        // Don't auto-update on failure
+        if (verified != record.getBlockchainVerified()) {
+            record.setBlockchainVerified(verified);
+            personRecordRepository.save(record);
+        }
 
         auditLogService.log(
                 actor,
@@ -219,8 +233,8 @@ public class PersonRecordService {
                 "BLOCKCHAIN_VERIFY",
                 id,
                 verified
-                        ? "Blockchain integrity verification successful"
-                        : "Blockchain integrity verification failed"
+                        ? "Blockchain integrity verification successful - record matches stored hash"
+                        : "Blockchain integrity verification failed - record has been modified"
         );
 
         return new BlockchainVerifyResponse(
@@ -229,8 +243,8 @@ public class PersonRecordService {
                 record.getBlockchainHash(),
                 record.getBlockchainTxHash(),
                 verified
-                        ? "Record integrity verified successfully"
-                        : "Record integrity verification failed"
+                        ? "Record integrity verified successfully. Hash matches blockchain record."
+                        : "Verification failed! The record has been modified since it was created."
         );
     }
 

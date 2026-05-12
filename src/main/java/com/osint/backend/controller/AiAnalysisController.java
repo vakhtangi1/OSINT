@@ -6,6 +6,8 @@ import com.osint.backend.model.PersonRecord;
 import com.osint.backend.service.PersonRecordService;
 import org.springframework.web.bind.annotation.*;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 @RestController
@@ -32,7 +34,6 @@ public class AiAnalysisController {
         PersonRecord person = personRecordService.getRecordById(id);
         String raw = aiProfileAnalyzer.analyze(person);
 
-        // Parse structured JSON from analyzer
         String clean = raw.trim();
         if (clean.startsWith("```")) {
             clean = clean.replaceAll("(?s)^```[a-zA-Z]*\\s*", "").replaceAll("```\\s*$", "").trim();
@@ -49,13 +50,9 @@ public class AiAnalysisController {
         String dataQuality          = str(parsed, "dataQuality");
         String osintSummary         = str(parsed, "osintSummary");
 
-        // Build a clean summary from structured fields
         String summary = osintSummary.isBlank() ? professionalIdentity : osintSummary;
-
-        // Extract skills as keyTraits
         List<String> skills = extractList(parsed, "skills");
 
-        // Build rich confidence assessment
         String confidenceAssessment = String.join(" | ",
                 List.of(professionalIdentity, careerSummary, digitalFootprint, dataQuality)
                         .stream().filter(s -> !s.isBlank() && !s.equals("Insufficient public data available"))
@@ -73,6 +70,61 @@ public class AiAnalysisController {
                 estimateCompleteness(person)
         );
     }
+
+    // ── NEW: Analyze ALL people in a case — consolidated report ──────────────
+
+    @PostMapping("/analyze/case/{caseId}")
+    public AiCaseAnalysisResponse analyzeCase(@PathVariable Long caseId) {
+        List<PersonRecord> people = personRecordService.getRecordsByCaseId(caseId);
+
+        if (people.isEmpty()) {
+            return new AiCaseAnalysisResponse(
+                    caseId, 0,
+                    "No people found in this case.",
+                    "No data available.",
+                    List.of()
+            );
+        }
+
+        StringBuilder prompt = new StringBuilder();
+        prompt.append("You are an OSINT analyst. Below are ")
+                .append(people.size())
+                .append(" person profile(s) connected to the same investigation case. ")
+                .append("Provide a consolidated intelligence summary covering: ")
+                .append("1) Who this person likely is, ")
+                .append("2) Key professional background, ")
+                .append("3) Notable skills and roles, ")
+                .append("4) Digital footprint, ")
+                .append("5) Data quality notes. ")
+                .append("Do NOT infer sensitive attributes.\n\n");
+
+        for (int i = 0; i < people.size(); i++) {
+            PersonRecord p = people.get(i);
+            prompt.append("--- Profile ").append(i + 1).append(" ---\n");
+            prompt.append("Name: ").append(safe(p.getFullName())).append("\n");
+            prompt.append("Company: ").append(safe(p.getCompany())).append("\n");
+            prompt.append("Job Title: ").append(safe(p.getJobTitle())).append("\n");
+            prompt.append("Location: ").append(safe(p.getLocation())).append("\n");
+            prompt.append("Source: ").append(safe(p.getSourceUrl())).append("\n");
+            prompt.append("Collected Text: ").append(safe(p.getCollectedText())).append("\n\n");
+        }
+
+        String analysis = groqClient.generate(prompt.toString());
+
+        List<String> names = people.stream()
+                .map(p -> p.getFullName() != null ? p.getFullName() : "Unknown")
+                .toList();
+
+        return new AiCaseAnalysisResponse(
+                caseId,
+                people.size(),
+                analysis,
+                "Consolidated from " + people.size() + " profile(s).",
+                names
+        );
+    }
+
+    // ── Existing enrich endpoint ──────────────────────────────────────────────
 
     @PostMapping("/enrich")
     public Map<String, Object> enrichPerson(@RequestBody Map<String, String> payload) {
@@ -114,6 +166,7 @@ Rules:
 - confidenceScore: 0.0 to 1.0 based on how well-known this person is publicly
 - collectedText: write a rich paragraph with everything public you know about them
 - email and phoneNumber: only include if genuinely public, otherwise leave empty ""
+- profilePhotoUrl: if you can find a real public photo URL for this person include it, otherwise leave empty ""
 - Do NOT include sensitive attributes like religion, ethnicity, health or criminal history
 """.formatted(name);
 
@@ -126,7 +179,20 @@ Rules:
             int start = clean.indexOf('{');
             int end   = clean.lastIndexOf('}');
             if (start >= 0 && end > start) clean = clean.substring(start, end + 1);
-            return parseJsonToMap(clean);
+
+            Map<String, Object> result = parseJsonToMap(clean);
+
+            // ✅ ONLY ADDITION: If no photo URL returned, generate avatar from initials
+            Object photo = result.get("profilePhotoUrl");
+            if (photo == null || photo.toString().isBlank()) {
+                String fullName = result.getOrDefault("fullName", name).toString();
+                String encoded = URLEncoder.encode(fullName.trim(), StandardCharsets.UTF_8);
+                result.put("profilePhotoUrl",
+                        "https://ui-avatars.com/api/?name=" + encoded
+                                + "&background=1a73e8&color=fff&size=128&bold=true&rounded=true");
+            }
+
+            return result;
 
         } catch (Exception e) {
             Map<String, Object> fallback = new HashMap<>();
@@ -134,11 +200,18 @@ Rules:
             fallback.put("fullName",        name);
             fallback.put("collectedText",   "Could not automatically retrieve information for this person.");
             fallback.put("confidenceScore", 0.0);
+
+            // Also add avatar fallback for error case
+            String encoded = URLEncoder.encode(name.trim(), StandardCharsets.UTF_8);
+            fallback.put("profilePhotoUrl",
+                    "https://ui-avatars.com/api/?name=" + encoded
+                            + "&background=1a73e8&color=fff&size=128&bold=true&rounded=true");
+
             return fallback;
         }
     }
 
-    // ── Helpers ──
+    // ── Helpers ───────────────────────────────────────────────────────────────
 
     private String str(Map<String, Object> map, String key) {
         Object val = map.get(key);
@@ -154,7 +227,6 @@ Rules:
                     .map(i -> (String) i)
                     .toList();
         }
-        // fallback: try parsing a comma-separated string
         if (val instanceof String s && !s.isBlank()) {
             return Arrays.stream(s.split(",")).map(String::trim).filter(i -> !i.isBlank()).toList();
         }
@@ -192,7 +264,6 @@ Rules:
                 map.put(key, val);
                 i = valEnd + 1;
             } else if (c == '[') {
-                // parse simple string array
                 List<String> items = new ArrayList<>();
                 i++;
                 while (i < json.length() && json.charAt(i) != ']') {
@@ -203,9 +274,7 @@ Rules:
                         if (ve < 0) break;
                         items.add(json.substring(vs, ve));
                         i = ve + 1;
-                    } else {
-                        i++;
-                    }
+                    } else { i++; }
                 }
                 map.put(key, items);
                 if (i < json.length() && json.charAt(i) == ']') i++;
@@ -259,6 +328,12 @@ Rules:
         return value != null && !value.isBlank() && !value.startsWith("v1:");
     }
 
+    private String safe(String value) {
+        return value == null || value.isBlank() || value.startsWith("v1:") ? "N/A" : value;
+    }
+
+    // ── Response records ──────────────────────────────────────────────────────
+
     public record AiPersonAnalysisResponse(
             Long personId,
             String fullName,
@@ -268,5 +343,13 @@ Rules:
             String recommendations,
             String confidenceAssessment,
             Integer dataCompleteness
+    ) {}
+
+    public record AiCaseAnalysisResponse(
+            Long caseId,
+            Integer profileCount,
+            String consolidatedSummary,
+            String confidenceAssessment,
+            List<String> profileNames
     ) {}
 }
