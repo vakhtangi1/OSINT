@@ -26,6 +26,14 @@ public class LocalMistralClient {
             .build();
 
     public String generate(String prompt) {
+        return generateInternal(prompt, false);
+    }
+
+    public String generateWithSearch(String prompt) {
+        return generateInternal(prompt, true);
+    }
+
+    private String generateInternal(String prompt, boolean webSearch) {
         try {
             String requestBody = """
                     {
@@ -41,18 +49,29 @@ public class LocalMistralClient {
                         }
                       ],
                       "temperature": 0.3,
-                      "max_tokens": 500
+                      "max_completion_tokens": 4096
+                    %s
                     }
                     """.formatted(
                     escapeJson(model),
-                    escapeJson(prompt)
+                    escapeJson(prompt),
+                    webSearch
+                            ? """
+                              ,
+                              "reasoning_effort": "low",
+                              "tool_choice": "required",
+                              "tools": [
+                                {"type": "browser_search"}
+                              ]
+                              """
+                            : ""
             );
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(GROQ_ENDPOINT))
                     .header("Content-Type", "application/json")
                     .header("Authorization", "Bearer " + apiKey)
-                    .timeout(Duration.ofSeconds(30))
+                    .timeout(Duration.ofSeconds(60))
                     .POST(HttpRequest.BodyPublishers.ofString(requestBody, StandardCharsets.UTF_8))
                     .build();
 
@@ -62,13 +81,20 @@ public class LocalMistralClient {
             );
 
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                return "Groq API error: HTTP " + response.statusCode() + "\n" + response.body();
+                throw new IllegalStateException(
+                        "Groq API error: HTTP " + response.statusCode()
+                                + " - " + response.body()
+                );
             }
 
             return extractContent(response.body());
 
         } catch (Exception e) {
-            return "Error calling Groq API: " + e.getMessage();
+            System.err.println("Error calling Groq API: " + e.getMessage());
+
+            throw new IllegalStateException(
+                    "Error calling Groq API: " + e.getMessage(), e
+            );
         }
     }
 
