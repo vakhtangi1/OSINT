@@ -703,6 +703,11 @@ function CaseDetails() {
     const [enriching, setEnriching] = useState(false);
     const [enrichError, setEnrichError] = useState(null);
     const [enrichDone, setEnrichDone] = useState(false);
+    const [searchLocation, setSearchLocation] = useState("");
+    const [searchOrganization, setSearchOrganization] = useState("");
+    const [searchProfileUrl, setSearchProfileUrl] = useState("");
+    const [candidates, setCandidates] = useState([]);
+    const [searchCompleted, setSearchCompleted] = useState(false);
 
     const emptyForm = {
         firstName: "",
@@ -738,47 +743,84 @@ function CaseDetails() {
         setPeople(Array.isArray(data) ? data : []);
     }
 
-    // Search person by name → auto-fill all form fields
+    // Search person by name → return candidates for manual selection
     async function handleEnrichAndFill() {
-        if (!enrichSearch.trim()) {
-            alert("Enter a person name to search");
-            return;
-        }
+        if (enriching || !enrichSearch.trim()) return;
+
         setEnriching(true);
         setEnrichError(null);
         setEnrichDone(false);
-        try {
-            const result = await enrichPersonByName(enrichSearch.trim());
+        setCandidates([]);
+        setSearchCompleted(false);
 
-            setPersonForm({
-                firstName:       result.firstName       || "",
-                lastName:        result.lastName        || "",
-                fullName:        result.fullName        || enrichSearch.trim(),
-                company:         result.company         || "",
-                jobTitle:        result.jobTitle        || "",
-                location:        result.location        || "",
-                email:           result.email           || "",
-                phoneNumber:     result.phoneNumber     || "",
-                profilePhotoUrl: result.profilePhotoUrl || "",
-                sourceUrl:       result.sourceUrl       || "",
-                sourceType:      result.sourceType      || "LINKEDIN",
-                collectedText:   result.collectedText   || "",
-                notes:           result.notes           || "",
-                confidenceScore: result.confidenceScore ?? 0.8,
+        try {
+            const res = await fetch(`${API}/ai/search-candidates`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${localStorage.getItem("token")}`
+                },
+                body: JSON.stringify({
+                    name: enrichSearch.trim(),
+                    location: searchLocation.trim(),
+                    organization: searchOrganization.trim(),
+                    profileUrl: searchProfileUrl.trim()
+                })
             });
 
-            setEnrichDone(true);
+            if (!res.ok) {
+                throw new Error(`Backend HTTP ${res.status}`);
+            }
 
-            // scroll to the filled form
-            setTimeout(() => {
-                document.getElementById("person-form-section")?.scrollIntoView({ behavior: "smooth" });
-            }, 150);
+            const result = await res.json();
+
+            if (result.error) {
+                throw new Error(result.error);
+            }
+
+            setCandidates(
+                Array.isArray(result.candidates)
+                    ? result.candidates.filter(
+                        p => p && typeof p.fullName === "string"
+                    )
+                    : []
+            );
+
+            setSearchCompleted(true);
+
         } catch (err) {
-            console.error(err);
-            setEnrichError("Search failed. Make sure the backend is running and Groq API key is set.");
+            setEnrichError("Search failed: " + err.message);
         } finally {
             setEnriching(false);
         }
+    }
+
+    function handleSelectCandidate(person) {
+        setPersonForm({
+            ...emptyForm,
+            firstName: person.firstName || "",
+            lastName: person.lastName || "",
+            fullName: person.fullName || "",
+            company: person.company || "",
+            jobTitle: person.jobTitle || "",
+            location: person.location || "",
+            sourceUrl: /^https?:\/\//i.test(person.sourceUrl || "")
+                ? person.sourceUrl : "",
+            sourceType: [
+                "LINKEDIN", "GITHUB", "GOOGLE", "PDF", "OTHER"
+            ].includes(person.sourceType)
+                ? person.sourceType : "OTHER",
+            collectedText: person.collectedText || "",
+            notes: "Selected by user. Source information requires verification.",
+            confidenceScore: 0
+        });
+
+        setEnrichDone(true);
+
+        setTimeout(() => {
+            document.getElementById("person-form-section")
+                ?.scrollIntoView({ behavior: "smooth" });
+        }, 150);
     }
 
     async function savePerson() {
@@ -855,49 +897,116 @@ function CaseDetails() {
                 </button>
             </section>
 
-            {/* ── Search & Auto-Fill inside Case ── */}
+            {/* ── AI Person Search & Identity Selection ── */}
             <section className="card">
-                <h2>🔍 Search &amp; Auto-Fill Person</h2>
-                <p className="empty-text" style={{ marginBottom: "1rem" }}>
-                    Type a person's name — AI will search LinkedIn, GitHub, Google and automatically fill all fields below.
+                <h2>🔍 AI Person Search & Identity Selection</h2>
+
+                <p className="empty-text">
+                    Find potential matches and select the correct person.
                 </p>
 
-                <div className="query-row">
+                <div className="person-form">
                     <input
-                        placeholder="Enter full name (e.g. Jonas Jonaitis, Elon Musk...)"
+                        placeholder="Full name"
                         value={enrichSearch}
-                        onChange={(e) => {
-                            setEnrichSearch(e.target.value);
-                            setEnrichDone(false);
-                        }}
-                        onKeyDown={(e) => e.key === "Enter" && handleEnrichAndFill()}
+                        onChange={e => setEnrichSearch(e.target.value)}
                     />
-                    <button onClick={handleEnrichAndFill} disabled={enriching}>
-                        {enriching ? "Searching..." : "🔍 Search & Auto-Fill"}
+
+                    <input
+                        placeholder="Country or city (optional)"
+                        value={searchLocation}
+                        onChange={e => setSearchLocation(e.target.value)}
+                    />
+
+                    <input
+                        placeholder="Company or university (optional)"
+                        value={searchOrganization}
+                        onChange={e => setSearchOrganization(e.target.value)}
+                    />
+
+                    <input
+                        placeholder="Known profile URL (optional)"
+                        value={searchProfileUrl}
+                        onChange={e => setSearchProfileUrl(e.target.value)}
+                    />
+
+                    <button
+                        onClick={handleEnrichAndFill}
+                        disabled={enriching}
+                    >
+                        {enriching
+                            ? "Searching..."
+                            : "🔍 Find Potential Matches"}
                     </button>
                 </div>
 
-                {enriching && (
-                    <p className="empty-text" style={{ marginTop: "1rem" }}>
-                        AI is searching public sources for this person... please wait.
+                {enrichError && (
+                    <p className="warn-text">{enrichError}</p>
+                )}
+
+                {searchCompleted && candidates.length === 0 && (
+                    <p className="warn-text">
+                        No matches found. Try additional search details.
                     </p>
                 )}
 
-                {enrichError && (
-                    <p className="warn-text" style={{ marginTop: "0.75rem" }}>{enrichError}</p>
+                {candidates.length > 0 && (
+                    <div className="query-results">
+                        <h3>Potential Matches ({candidates.length})</h3>
+
+                        {candidates.map((person, index) => (
+                            <div
+                                className="query-box"
+                                key={index}
+                                style={{
+                                    flexDirection: "column",
+                                    alignItems: "flex-start",
+                                    gap: "10px"
+                                }}
+                            >
+                                <h3>{person.fullName}</h3>
+
+                                <p>Company: {person.company || "Unknown"}</p>
+                                <p>Job title: {person.jobTitle || "Unknown"}</p>
+                                <p>Location: {person.location || "Unknown"}</p>
+
+                                <p>{person.collectedText}</p>
+
+                                {/^https?:\/\//i.test(person.sourceUrl || "") && (
+                                    <a
+                                        href={person.sourceUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        style={{ color: "#38bdf8" }}
+                                    >
+                                        Open Original Source
+                                    </a>
+                                )}
+
+                                <button
+                                    onClick={() => handleSelectCandidate(person)}
+                                >
+                                    ✓ Select This Person & Auto-Fill
+                                </button>
+                            </div>
+                        ))}
+
+                        <button onClick={() => {
+                            setCandidates([]);
+                            setSearchCompleted(false);
+                            setEnrichDone(false);
+                            setPersonForm(emptyForm);
+                            setEnrichError("Refine your search and try again.");
+                        }}>
+                            ✕ None of These Are Correct
+                        </button>
+                    </div>
                 )}
 
-                {enrichDone && !enriching && (
-                    <div style={{ display: "flex", alignItems: "center", gap: "12px", marginTop: "0.75rem" }}>
-                        <PhotoBox
-                            photoUrl={personForm.profilePhotoUrl}
-                            fullName={personForm.fullName}
-                            size="small"
-                        />
-                        <p className="good-text" style={{ margin: 0 }}>
-                            ✓ All fields filled for <strong>{personForm.fullName}</strong> — review below, then save to case.
-                        </p>
-                    </div>
+                {enrichDone && (
+                    <p className="good-text">
+                        ✓ Person selected. Review the fields before saving.
+                    </p>
                 )}
             </section>
 
@@ -1102,19 +1211,15 @@ function PersonDetails() {
         return value;
     }
 
-    // Helper to clean and shorten summary text
+    // Helper to clean summary text (no truncation — full AI output)
     function getCleanSummary(summary) {
         if (!summary) return "No summary available.";
-        // Remove markdown bold/asterisks
-        let cleaned = summary.replace(/\*\*/g, "");
-        // If it's too long, take first 500 chars and add ellipsis
-        if (cleaned.length > 600) {
-            return cleaned.substring(0, 600) + "...";
-        }
-        return cleaned;
+
+        return summary.replace(/\*\*/g, "").trim();
     }
 
     // Parse confidenceAssessment into named parts (pipe-separated)
+    // Kept for backward compatibility with older backend responses
     function parseAssessment(assessment) {
         if (!assessment) return { professionalIdentity: "", careerSummary: "", digitalFootprint: "", dataQuality: "" };
 
@@ -1135,8 +1240,46 @@ function PersonDetails() {
         );
     }
 
-    const completeness = Math.min(100, Math.max(0, report?.dataCompleteness ?? 0));
-    const assessment = parseAssessment(report?.confidenceAssessment);
+    const completeness = Math.min(
+        100,
+        Math.max(0, report?.dataCompleteness ?? 0)
+    );
+
+    const legacyAssessment = parseAssessment(
+        report?.confidenceAssessment
+    );
+
+    const assessment = {
+        professionalIdentity:
+            report?.professionalIdentity || legacyAssessment.professionalIdentity,
+
+        careerSummary:
+            report?.careerSummary || legacyAssessment.careerSummary,
+
+        educationSummary:
+            report?.educationSummary || "",
+
+        digitalFootprint:
+            report?.digitalFootprint || legacyAssessment.digitalFootprint,
+
+        dataQuality:
+            report?.dataQuality || legacyAssessment.dataQuality,
+
+        sourceAssessment:
+            report?.sourceAssessment || ""
+    };
+
+    const availableFields = report?.availableFields || [];
+    const missingFields = report?.missingFields || [];
+    const informationGaps = report?.informationGaps || [];
+    const recommendedSteps = report?.recommendedSteps || [];
+
+    const totalFields = availableFields.length + missingFields.length;
+
+    const sourceUrl = /^https?:\/\//i.test(report?.sourceUrl || "")
+        ? report.sourceUrl
+        : "";
+
     const role = getUserRole();
     const isAdmin = role === "ADMIN";
 
@@ -1284,179 +1427,345 @@ function PersonDetails() {
                     )}
                 </div>
 
-                {/* ── AI Intelligence Analysis Card (Clean & Structured) ── */}
-                <div className="blockchain-card">
-                    <div className="blockchain-title-row">
+                {/* ── Professional AI Intelligence Report ── */}
+                <div className="intelligence-report">
+
+                    <div className="intelligence-header">
                         <div>
-                            <h2>🧠 AI Intelligence Analysis</h2>
+                            <span className="intelligence-eyebrow">
+                                OSINT INVESTIGATION SYSTEM
+                            </span>
+
+                            <h2>Intelligence Assessment Report</h2>
+
                             <p>
-                                Generate a structured intelligence report from this person's
-                                collected data using AI analysis.
+                                AI-assisted analysis of collected professional
+                                information and public-source evidence.
                             </p>
                         </div>
+
                         <button
                             className="verify-btn"
                             onClick={analyzePerson}
                             disabled={analyzing}
                         >
-                            {analyzing ? "Analyzing..." : report ? "Re-Analyze" : "⚙ Analyze Person"}
+                            {analyzing
+                                ? "Analyzing..."
+                                : report
+                                    ? "↻ Re-Analyze"
+                                    : "⚙ Analyze Person"}
                         </button>
                     </div>
 
                     {analyzing && (
-                        <div style={{ textAlign: "center", padding: "2rem" }}>
-                            <p className="empty-text">Generating intelligence report...</p>
+                        <div className="intelligence-loading">
+                            <div className="intelligence-spinner" />
+
+                            <h3>Generating Intelligence Report</h3>
+
+                            <p>
+                                Analyzing collected information,
+                                professional background and information gaps.
+                            </p>
                         </div>
                     )}
 
                     {analyzeError && (
-                        <p className="warn-text" style={{ textAlign: "center" }}>{analyzeError}</p>
+                        <div className="intelligence-error" role="alert">
+                            {analyzeError}
+                        </div>
                     )}
 
                     {report && !analyzing && (
-                        <div style={{ marginTop: "1rem" }}>
-                            {/* Summary - Clean and concise */}
-                            <div className="detail-description" style={{ marginBottom: "1.5rem" }}>
-                                <h3 style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                                    <span>📋</span> OSINT Summary
-                                </h3>
-                                <p style={{ lineHeight: "1.6", fontSize: "14px" }}>
-                                    {getCleanSummary(report.summary)}
+                        <div className="intelligence-content">
+
+                            {/* Report metrics */}
+
+                            <div className="intelligence-metrics">
+
+                                <div className="intelligence-metric">
+                                    <span>Data Completeness</span>
+
+                                    <strong className="intelligence-score">
+                                        {completeness}%
+                                    </strong>
+
+                                    <div
+                                        className="intelligence-progress"
+                                        role="progressbar"
+                                        aria-label="Data completeness"
+                                        aria-valuenow={completeness}
+                                        aria-valuemin={0}
+                                        aria-valuemax={100}
+                                    >
+                                        <div
+                                            style={{
+                                                width: `${completeness}%`
+                                            }}
+                                        />
+                                    </div>
+
+                                    <small>
+                                        Measures information availability,
+                                        not accuracy.
+                                    </small>
+                                </div>
+
+                                <div className="intelligence-metric">
+                                    <span>Available Fields</span>
+
+                                    <strong>
+                                        {totalFields > 0
+                                            ? `${availableFields.length}/${totalFields}`
+                                            : "N/A"}
+                                    </strong>
+
+                                    <small>
+                                        Populated professional information
+                                    </small>
+                                </div>
+
+                                <div className="intelligence-metric">
+                                    <span>Missing Fields</span>
+
+                                    <strong>
+                                        {totalFields > 0
+                                            ? missingFields.length
+                                            : "N/A"}
+                                    </strong>
+
+                                    <small>
+                                        Information requiring further research
+                                    </small>
+                                </div>
+
+                                <div className="intelligence-metric">
+                                    <span>Source Verification</span>
+
+                                    <strong className="intelligence-warning">
+                                        Pending
+                                    </strong>
+
+                                    <small>
+                                        Independent review required
+                                    </small>
+                                </div>
+
+                            </div>
+
+                            {/* Expandable completeness details */}
+
+                            {totalFields > 0 && (
+                                <details className="intelligence-section">
+                                    <summary>
+                                        View Data Completeness Breakdown
+                                    </summary>
+
+                                    <div className="intelligence-grid">
+
+                                        <div>
+                                            <h4>Available Information</h4>
+
+                                            {availableFields.length > 0 ? (
+                                                <ul className="intelligence-available">
+                                                    {availableFields.map((field, i) => (
+                                                        <li key={i}>✓ {field}</li>
+                                                    ))}
+                                                </ul>
+                                            ) : (
+                                                <p>No populated fields.</p>
+                                            )}
+                                        </div>
+
+                                        <div>
+                                            <h4>Missing Information</h4>
+
+                                            {missingFields.length > 0 ? (
+                                                <ul className="intelligence-missing">
+                                                    {missingFields.map((field, i) => (
+                                                        <li key={i}>— {field}</li>
+                                                    ))}
+                                                </ul>
+                                            ) : (
+                                                <p>All measured fields are populated.</p>
+                                            )}
+                                        </div>
+
+                                    </div>
+                                </details>
+                            )}
+
+                            {/* Executive summary */}
+
+                            <div className="intelligence-section">
+                                <h3>01 — Executive Summary</h3>
+
+                                <p>{getCleanSummary(report.summary)}</p>
+                            </div>
+
+                            {/* Professional assessment */}
+
+                            <div className="intelligence-grid">
+
+                                <div className="intelligence-section">
+                                    <h3>02 — Professional Identity</h3>
+
+                                    <p>
+                                        {assessment.professionalIdentity ||
+                                            "Insufficient public data available."}
+                                    </p>
+                                </div>
+
+                                <div className="intelligence-section">
+                                    <h3>03 — Career & Experience</h3>
+
+                                    <p>
+                                        {assessment.careerSummary ||
+                                            "Insufficient public data available."}
+                                    </p>
+                                </div>
+
+                                <div className="intelligence-section">
+                                    <h3>04 — Education & Qualifications</h3>
+
+                                    <p>
+                                        {assessment.educationSummary ||
+                                            "Insufficient public data available."}
+                                    </p>
+                                </div>
+
+                                <div className="intelligence-section">
+                                    <h3>05 — Digital Footprint</h3>
+
+                                    <p>
+                                        {assessment.digitalFootprint ||
+                                            "Insufficient public data available."}
+                                    </p>
+                                </div>
+
+                            </div>
+
+                            {/* Skills */}
+
+                            <div className="intelligence-section">
+                                <h3>06 — Skills & Competencies</h3>
+
+                                {report.keyTraits?.length > 0 ? (
+                                    <div className="intelligence-skills">
+                                        {report.keyTraits.map((skill, i) => (
+                                            <span key={i}>{skill}</span>
+                                        ))}
+                                    </div>
+                                ) : (
+                                    <p>
+                                        No supported professional skills
+                                        identified from the supplied information.
+                                    </p>
+                                )}
+                            </div>
+
+                            {/* Evidence and sources */}
+
+                            <div className="intelligence-section">
+                                <h3>07 — Evidence & Source Assessment</h3>
+
+                                <p>
+                                    {assessment.sourceAssessment ||
+                                        "Source reliability requires manual review."}
+                                </p>
+
+                                {sourceUrl ? (
+                                    <div className="intelligence-source">
+
+                                        <span className="intelligence-source-label">
+                                            Stored Source Reference
+                                        </span>
+
+                                        {revealed ? (
+                                            <a
+                                                href={sourceUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
+                                                {sourceUrl}
+                                            </a>
+                                        ) : (
+                                            <p>
+                                                Reveal fields to access the source URL.
+                                            </p>
+                                        )}
+
+                                        <small>
+                                            Source reference has not been
+                                            independently verified by this analysis.
+                                        </small>
+                                    </div>
+                                ) : (
+                                    <p className="intelligence-warning">
+                                        No valid source URL available.
+                                    </p>
+                                )}
+                            </div>
+
+                            {/* Information quality */}
+
+                            <div className="intelligence-section">
+                                <h3>08 — Information Quality Assessment</h3>
+
+                                <p>
+                                    {assessment.dataQuality ||
+                                        "Information quality requires further review."}
+                                </p>
+
+                                {informationGaps.length > 0 && (
+                                    <>
+                                        <h4>Identified Information Gaps</h4>
+
+                                        <ul className="intelligence-list">
+                                            {informationGaps.map((gap, i) => (
+                                                <li key={i}>{gap}</li>
+                                            ))}
+                                        </ul>
+                                    </>
+                                )}
+                            </div>
+
+                            {/* Recommended actions */}
+
+                            <div className="intelligence-section">
+                                <h3>09 — Recommended Investigation Steps</h3>
+
+                                {recommendedSteps.length > 0 ? (
+                                    <ol className="intelligence-list">
+                                        {recommendedSteps.map((step, i) => (
+                                            <li key={i}>{step}</li>
+                                        ))}
+                                    </ol>
+                                ) : (
+                                    <p>
+                                        {report.recommendations ||
+                                            "Review and cross-reference original sources."}
+                                    </p>
+                                )}
+                            </div>
+
+                            {/* Report disclaimer */}
+
+                            <div className="intelligence-footer">
+                                <strong>Analytical Disclaimer</strong>
+
+                                <p>
+                                    This report is generated using AI from supplied
+                                    profile information. It does not establish
+                                    identity, factual accuracy or source authenticity.
+                                    All findings require human review before being
+                                    treated as verified intelligence.
                                 </p>
                             </div>
 
-                            {/* 3-Column Key Insights Grid */}
-                            <div className="blockchain-grid" style={{ marginBottom: "1.5rem" }}>
-                                {assessment.professionalIdentity && (
-                                    <div className="blockchain-box">
-                                        <h3 style={{ fontSize: "14px", marginBottom: "8px" }}>👤 Professional Identity</h3>
-                                        <p style={{ fontSize: "13px", lineHeight: "1.5", color: "#555" }}>
-                                            {assessment.professionalIdentity.length > 120
-                                                ? assessment.professionalIdentity.substring(0, 120) + "..."
-                                                : assessment.professionalIdentity}
-                                        </p>
-                                    </div>
-                                )}
-                                {assessment.careerSummary && (
-                                    <div className="blockchain-box">
-                                        <h3 style={{ fontSize: "14px", marginBottom: "8px" }}>💼 Career Summary</h3>
-                                        <p style={{ fontSize: "13px", lineHeight: "1.5", color: "#555" }}>
-                                            {assessment.careerSummary.length > 120
-                                                ? assessment.careerSummary.substring(0, 120) + "..."
-                                                : assessment.careerSummary}
-                                        </p>
-                                    </div>
-                                )}
-                                {assessment.digitalFootprint && (
-                                    <div className="blockchain-box">
-                                        <h3 style={{ fontSize: "14px", marginBottom: "8px" }}>🌐 Digital Footprint</h3>
-                                        <p style={{ fontSize: "13px", lineHeight: "1.5", color: "#555" }}>
-                                            {assessment.digitalFootprint.length > 120
-                                                ? assessment.digitalFootprint.substring(0, 120) + "..."
-                                                : assessment.digitalFootprint}
-                                        </p>
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* Skills Tags */}
-                            {report.keyTraits?.length > 0 && (
-                                <div className="detail-description" style={{ marginBottom: "1.5rem" }}>
-                                    <h3 style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                                        <span>🔧</span> Skills & Competencies
-                                    </h3>
-                                    <div className="action-row" style={{ flexWrap: "wrap", gap: "8px", marginTop: "8px" }}>
-                                        {report.keyTraits.slice(0, 8).map((trait, i) => (
-                                            <span key={i} className="status-pill IN_PROGRESS" style={{ fontSize: "12px" }}>
-                                                {trait}
-                                            </span>
-                                        ))}
-                                        {report.keyTraits.length > 8 && (
-                                            <span className="status-pill" style={{ fontSize: "12px", opacity: 0.7 }}>
-                                                +{report.keyTraits.length - 8} more
-                                            </span>
-                                        )}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Risk Factors & Data Metrics Row */}
-                            <div className="blockchain-grid" style={{ marginBottom: "1.5rem" }}>
-                                <div className="blockchain-box">
-                                    <h3 style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                                        <span>⚠️</span> Risk Factors
-                                    </h3>
-                                    {report.riskFactors?.length > 0 ? (
-                                        <ul style={{ margin: "8px 0 0 20px", padding: 0, fontSize: "13px", color: "#d9534f" }}>
-                                            {report.riskFactors.slice(0, 3).map((rf, i) => (
-                                                <li key={i} style={{ marginBottom: "4px" }}>{rf}</li>
-                                            ))}
-                                            {report.riskFactors.length > 3 && (
-                                                <li style={{ opacity: 0.7 }}>+{report.riskFactors.length - 3} more</li>
-                                            )}
-                                        </ul>
-                                    ) : (
-                                        <p className="good-text" style={{ marginTop: "8px", fontSize: "13px" }}>
-                                            No significant risk factors identified.
-                                        </p>
-                                    )}
-                                </div>
-
-                                <div className="blockchain-box" style={{ textAlign: "center" }}>
-                                    <h3 style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px" }}>
-                                        <span>📊</span> Data Completeness
-                                    </h3>
-                                    <div style={{ marginTop: "8px" }}>
-                                        <span className={completeness >= 70 ? "good-text" : "warn-text"}
-                                              style={{ fontSize: "28px", fontWeight: "bold" }}>
-                                            {completeness}%
-                                        </span>
-                                        <div style={{
-                                            width: "100%",
-                                            height: "6px",
-                                            background: "#e9ecef",
-                                            borderRadius: "3px",
-                                            marginTop: "8px",
-                                            overflow: "hidden"
-                                        }}>
-                                            <div style={{
-                                                width: `${completeness}%`,
-                                                height: "100%",
-                                                background: completeness >= 70 ? "#28a745" : completeness >= 40 ? "#ffc107" : "#dc3545",
-                                                borderRadius: "3px"
-                                            }} />
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="blockchain-box">
-                                    <h3 style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                                        <span>🔍</span> Data Quality Note
-                                    </h3>
-                                    <p style={{ fontSize: "13px", lineHeight: "1.5", marginTop: "8px", color: "#555" }}>
-                                        {assessment.dataQuality || "Analysis based on available public data sources."}
-                                    </p>
-                                </div>
-                            </div>
-
-                            {/* Recommendations */}
-                            {report.recommendations && (
-                                <div className="detail-description" style={{
-                                    background: "",
-                                    padding: "1rem",
-                                    borderRadius: "8px",
-                                    marginTop: "0.5rem"
-                                }}>
-                                    <h3 style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
-                                        <span>✅</span> Recommended Next Steps
-                                    </h3>
-                                    <p style={{ fontSize: "13px", lineHeight: "1.6", margin: 0 }}>
-                                        {report.recommendations}
-                                    </p>
-                                </div>
-                            )}
                         </div>
                     )}
+
                 </div>
 
                 {/* ── Admin-only message ── */}
